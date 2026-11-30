@@ -78,6 +78,9 @@ local iconPaths = {
     plus = {{5, 12, 19, 12}, {12, 5, 12, 19}},
     chevron = {{6, 9, 12, 15, 18, 9}},
     layers = {{12.83, 2.18, 11.17, 2.18, 2.6, 6.08, 2, 7, 2.6, 7.91, 11.18, 11.82, 12.84, 11.82, 21.42, 7.92, 22.02, 7, 21.42, 6.09, 12.83, 2.18}, {2, 12, 2.58, 12.91, 12, 17, 21.41, 12.92, 22, 12}, {2, 17, 2.58, 17.91, 12, 22, 21.41, 17.92, 22, 17}},
+    maximize = {{4, 10, 4, 4, 10, 4}, {14, 4, 20, 4, 20, 10}, {20, 14, 20, 20, 14, 20}, {10, 20, 4, 20, 4, 14}},
+    restore = {{4, 8, 10, 8, 10, 4}, {14, 4, 14, 8, 20, 8}, {20, 16, 14, 16, 14, 20}, {10, 20, 10, 16, 4, 16}},
+    resize = {{5, 20, 20, 5}, {12, 20, 20, 12}, {19, 20, 20, 19}},
 }
 
 local function icon(parent: Instance, name: string, color: Color3, size: number, position: UDim2)
@@ -171,7 +174,10 @@ export type WindowOptions = {
     Font: Enum.Font?,
     TextScale: number?,
     CornerRadius: number?,
+    InitialSize: Vector2?,
+    MinSize: Vector2?,
     MaxSize: Vector2?,
+    Resizable: boolean?,
     WindowPosition: UDim2?,
     DisplayOrder: number?,
     LauncherText: string?,
@@ -233,6 +239,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         tabs = {}, records = {}, connections = {}, notices = {}, active = nil, destroyed = false,
         style = style, notificationSettings = notificationSettings, noticeMargin = margin, noticeSerial = 0, resultRows = {}, visibleResults = 0,
         windowPosition = settings.WindowPosition or UDim2.fromScale(0.5, 0.5),
+        initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(850, 530),
+        minSize = settings.MinSize or Vector2.new(390, 300),
+        maxSize = settings.MaxSize or Vector2.new(1280, 900),
+        resizable = settings.Resizable ~= false,
+        maximized = false,
     }, Window)
     local existing = parent:FindFirstChild(guiName)
     if existing then existing:Destroy() end
@@ -240,13 +251,17 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Name = guiName, ResetOnSpawn = false, Enabled = true, DisplayOrder = math.round(bounded(settings.DisplayOrder, 100, 0, 10000)), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     windowStyles[self.gui] = style
-    self.shell = frame(self.gui, palette.background, {
+    self.preferredSize = self.initialSize
+    self.viewport = frame(self.gui, palette.background, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+    })
+    self.shell = frame(self.viewport, palette.background, {
         Size = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(0.5, 0.5),
         Position = self.windowPosition, ClipsDescendants = true,
     })
     round(self.shell, 16)
     outline(self.shell)
-    create("UISizeConstraint", self.shell, { MaxSize = settings.MaxSize or Vector2.new(1000, 650) })
+    self.openScale = create("UIScale", self.shell, { Scale = 1 })
 
     local top = frame(self.shell, palette.rail, {
         Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, ZIndex = 3,
@@ -274,9 +289,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         })
     end
     local findButton = button(top, "", UDim2.fromOffset(92, 36), function() self:Search() end)
-    findButton.Position = UDim2.new(1, -146, 0, 10)
+    findButton.Position = UDim2.new(1, -216, 0, 10)
     icon(findButton, "search", textColors.Navigation, 16, UDim2.fromOffset(9, 10))
-    text(findButton, "TextLabel", "Search", 13, {
+    local findCaption = text(findButton, "TextLabel", "Search", 13, {
         Position = UDim2.fromOffset(30, 0), Size = UDim2.new(1, -35, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Button,
     })
@@ -284,7 +299,44 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     hideButton.BackgroundTransparency = 1
     hideButton.TextColor3 = textColors.Muted
     icon(hideButton, "minus", textColors.Muted, 18, UDim2.fromOffset(9, 9))
-    hideButton.Position = UDim2.new(1, -46, 0, 10)
+    hideButton.Position = UDim2.new(1, -110, 0, 10)
+    local maximizeButton = button(top, "", UDim2.fromOffset(34, 36), function() self:SetMaximized(not self.maximized) end)
+    maximizeButton.Name = "MaximizeOrRestore"
+    maximizeButton.Position = UDim2.new(1, -76, 0, 10)
+    maximizeButton.BackgroundTransparency = 1
+    local _, maximizeIcon = icon(maximizeButton, "maximize", textColors.Muted, 16, UDim2.fromOffset(9, 10))
+    local _, restoreIcon = icon(maximizeButton, "restore", textColors.Muted, 16, UDim2.fromOffset(9, 10))
+    self.maximizeIcon, self.restoreIcon = maximizeIcon, restoreIcon
+    restoreIcon.Visible = false
+    local closeButton = button(top, "", UDim2.fromOffset(34, 36), function() self:RequestClose() end)
+    closeButton.Name = "CloseWindow"
+    closeButton.Position = UDim2.new(1, -42, 0, 10)
+    closeButton.BackgroundTransparency = 1
+    icon(closeButton, "close", textColors.Muted, 16, UDim2.fromOffset(9, 10))
+
+    self.grip = button(self.shell, "", UDim2.fromOffset(34, 34), function() end)
+    self.grip.Name = "ResizeGrip"
+    self.grip.AnchorPoint = Vector2.new(1, 1)
+    self.grip.Position = UDim2.new(1, -3, 1, -3)
+    self.grip.ZIndex = 4
+    self.grip.Selectable = false
+    self.grip.Visible = self.resizable
+    icon(self.grip, "resize", textColors.Muted, 18, UDim2.fromOffset(8, 8))
+    self.grip.InputBegan:Connect(function(input)
+        local kind = input.UserInputType
+        if not self.resizable or self.maximized or self.pointerDrag or self.modal.Visible then return end
+        if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then return end
+        local start = input.Position
+        local size = self.shell.AbsoluteSize
+        self.manualOrigin = self.shell.AbsolutePosition - self.viewport.AbsolutePosition
+        self.pointerDrag = { input = input, update = function(x: number, y: number)
+            self.preferredSize = Vector2.new(
+                bounded(size.X + x - start.X, size.X, math.min(self.minSize.X, self.maxSize.X), self.maxSize.X),
+                bounded(size.Y + y - start.Y, size.Y, math.min(self.minSize.Y, self.maxSize.Y), self.maxSize.Y)
+            )
+            self:FitWindow()
+        end }
+    end)
     self.launcher = button(self.gui, settings.LauncherText or "Open UI", UDim2.fromOffset(112, 42), function() self:SetOpen(true) end)
     self.launcher.AnchorPoint = Vector2.new(0, 1)
     self.launcher.Position = UDim2.new(0, 14, 1, -14)
@@ -375,16 +427,22 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     end)
 
     function self:Resize(force: boolean?)
-        local compact = self.shell.AbsoluteSize.X < 650
-        if self.compact == compact and not force then return end
-        self.compact = compact
+        local width = self.shell.AbsoluteSize.X
+        local compact = width < 650
+        local narrow = width < 430
+        local stacked = width < 770
+        if self.compact == compact and self.narrow == narrow and self.stacked == stacked and not force then return end
+        self.compact, self.narrow, self.stacked = compact, narrow, stacked
         findButton.Visible = compact
+        findCaption.Visible = not narrow
+        findButton.Size = UDim2.fromOffset(narrow and 36 or 92, 36)
+        findButton.Position = UDim2.new(1, narrow and -150 or -206, 0, 10)
         sidebar.Visible = not compact
         mobileHeader.Visible = compact
-        brandTitle.Size = compact and UDim2.new(1, -brandInset - 155, 0, settings.Subtitle and 24 or 56)
+        brandTitle.Size = compact and UDim2.new(1, -brandInset - (narrow and 154 or 210), 0, settings.Subtitle and 24 or 56)
             or UDim2.fromOffset(168 - brandInset, settings.Subtitle and 24 or 56)
         if subtitle then
-            subtitle.Size = compact and UDim2.new(1, -brandInset - 155, 0, 17) or UDim2.fromOffset(168 - brandInset, 17)
+            subtitle.Size = compact and UDim2.new(1, -brandInset - (narrow and 154 or 210), 0, 17) or UDim2.fromOffset(168 - brandInset, 17)
         end
         self.dock.Visible = not compact and self.dockedTab ~= nil
         self.sideSearch.Visible = not compact
@@ -401,7 +459,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
             local parent = not compact and tab == self.dockedTab and self.dock or self.nav
             if tab.button.Parent ~= parent then tab.button.Parent = parent end
             tab.button.Size = compact and UDim2.fromOffset(118, 40) or UDim2.new(1, 0, 0, 36)
-            local singleColumn = compact or tab.preferredColumns == 1
+            local singleColumn = stacked or tab.preferredColumns == 1
             if tab.compact ~= singleColumn then
                 tab.compact = singleColumn
                 tab.columns.Visible = not singleColumn
@@ -413,6 +471,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     end
 
     self.shell:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Resize() end)
+    self.viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:FitWindow() end)
     table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
         local key = input.KeyCode
         if key == Enum.KeyCode.Escape and self.modal.Visible then
@@ -432,7 +491,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local drag = self.pointerDrag
         if not drag then return end
         if input == drag.input or (drag.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
-            drag.update(input.Position.X)
+            drag.update(input.Position.X, input.Position.Y)
         end
     end))
     table.insert(self.connections, UserInputService.InputEnded:Connect(function(input)
@@ -453,9 +512,68 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         end
         table.clear(self.notices)
     end)
+    self:FitWindow()
     self:Resize()
     self:SetOpen(settings.OpenOnLoad ~= false)
     return self
+end
+
+local function fitAxis(viewport: number, preferred: number, minimum: number, maximum: number, maximized: boolean): number
+    local available = math.max(1, viewport - 24)
+    if maximized then return available end
+    local upper = math.min(available, math.max(1, maximum))
+    local lower = math.min(upper, math.max(1, minimum))
+    return math.round(math.clamp(preferred, lower, upper))
+end
+
+function Window:FitWindow()
+    if self.destroyed then return end
+    local viewport = self.viewport.AbsoluteSize
+    if viewport.X <= 0 or viewport.Y <= 0 then return end
+    local width = fitAxis(viewport.X, self.preferredSize.X, self.minSize.X, self.maxSize.X, self.maximized)
+    local height = fitAxis(viewport.Y, self.preferredSize.Y, self.minSize.Y, self.maxSize.Y, self.maximized)
+    local position = self.windowPosition
+    local left = viewport.X * position.X.Scale + position.X.Offset - width / 2
+    local top = viewport.Y * position.Y.Scale + position.Y.Offset - height / 2
+    if self.manualOrigin and not self.maximized then
+        left, top = self.manualOrigin.X, self.manualOrigin.Y
+    end
+    left = math.clamp(left, 12, math.max(12, viewport.X - width - 12))
+    top = math.clamp(top, 12, math.max(12, viewport.Y - height - 12))
+    self.shell.Size = UDim2.fromOffset(width, height)
+    self.shell.Position = UDim2.fromOffset(left + width / 2, top + height / 2)
+end
+
+function Window:SetMaximized(maximized: boolean)
+    if self.destroyed then return end
+    self.pointerDrag = nil
+    self.maximized = maximized
+    self.grip.Visible = self.resizable and not maximized
+    self.maximizeIcon.Visible = not maximized
+    self.restoreIcon.Visible = maximized
+    self:FitWindow()
+end
+
+function Window:SetSize(size: Vector2)
+    if self.destroyed then return end
+    local maxSize, minSize = self.maxSize, self.minSize
+    self.preferredSize = Vector2.new(
+        bounded(size.X, self.initialSize.X, math.min(minSize.X, maxSize.X), maxSize.X),
+        bounded(size.Y, self.initialSize.Y, math.min(minSize.Y, maxSize.Y), maxSize.Y)
+    )
+    self:SetMaximized(false)
+end
+
+function Window:ResetSize()
+    self.manualOrigin = nil
+    self:SetSize(self.initialSize)
+end
+
+function Window:RequestClose()
+    self:OpenList("Close this window?", {
+        {title = "Keep open", action = function() self:CloseModal() end},
+        {title = "Close window", action = function() self:Destroy() end},
+    })
 end
 
 function Window:Destroy()
@@ -470,8 +588,9 @@ function Window:SetOpen(visible: boolean)
     self.launcher.Visible = not visible
     if visible then
         self.shell.Visible = true
-        self.shell.Position = self.windowPosition + UDim2.fromOffset(0, 10)
-        animate(self.shell, 0.2, { Position = self.windowPosition })
+        self:FitWindow()
+        self.openScale.Scale = self.style.animations and 0.985 or 1
+        animate(self.openScale, 0.16, { Scale = 1 })
     else
         self.shell.Visible = false
     end
@@ -609,6 +728,7 @@ function Window:OpenList(title: string, entries: {ListEntry})
     for index, entry in ipairs(entries) do
         self.entries[index] = { title = entry.title, searchText = string.lower(entry.title), action = entry.action }
     end
+    self.pointerDrag = nil
     self.modalTitle.Text = title
     self.modal.Visible = false
     self.query.Text = ""
@@ -698,7 +818,7 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
         ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 3, Visible = false,
     })
-    create("UIPadding", tab.page, { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingBottom = UDim.new(0, 14) })
+    create("UIPadding", tab.page, { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingBottom = UDim.new(0, 40) })
     local grid = frame(tab.page, palette.background, {
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })

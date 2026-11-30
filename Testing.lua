@@ -2,18 +2,30 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 
-local palette = {
-    background = Color3.fromRGB(15, 20, 28),
-    rail = Color3.fromRGB(19, 26, 36),
-    card = Color3.fromRGB(24, 33, 46),
-    control = Color3.fromRGB(35, 47, 63),
-    line = Color3.fromRGB(48, 62, 80),
-    text = Color3.fromRGB(239, 245, 251),
-    muted = Color3.fromRGB(161, 180, 201),
-    accent = Color3.fromRGB(142, 235, 207),
-    accentSurface = Color3.fromRGB(34, 65, 67),
-    ink = Color3.fromRGB(14, 37, 37),
+local defaultTheme = {
+    background = Color3.fromRGB(22, 22, 28),
+    rail = Color3.fromRGB(29, 27, 34),
+    card = Color3.fromRGB(34, 33, 41),
+    control = Color3.fromRGB(49, 46, 57),
+    line = Color3.fromRGB(68, 61, 73),
+    text = Color3.fromRGB(251, 246, 242),
+    muted = Color3.fromRGB(192, 179, 185),
+    accent = Color3.fromRGB(255, 180, 112),
+    accentSurface = Color3.fromRGB(65, 45, 42),
+    ink = Color3.fromRGB(37, 24, 20),
 }
+
+local windowStyles = setmetatable({}, { __mode = "k" })
+
+local function styleFor(parent: Instance)
+    local gui = parent:IsA("ScreenGui") and parent or parent:FindFirstAncestorWhichIsA("ScreenGui")
+    return gui and windowStyles[gui] or { theme = defaultTheme, font = Enum.Font.GothamMedium, textScale = 1, cornerRadius = 12 }
+end
+
+local function bounded(value: number?, default: number, minimum: number, maximum: number): number
+    if type(value) ~= "number" or value ~= value then return default end
+    return math.clamp(value, minimum, maximum)
+end
 
 type Properties = { [string]: any }
 type Action = () -> ()
@@ -26,19 +38,20 @@ local function create(className: string, parent: Instance, properties: Propertie
 end
 
 local function round(parent: Instance, radius: number)
-    create("UICorner", parent, { CornerRadius = UDim.new(0, radius) })
+    create("UICorner", parent, { CornerRadius = UDim.new(0, math.round(radius * styleFor(parent).cornerRadius / 12)) })
 end
 
 local function outline(parent: Instance)
-    create("UIStroke", parent, { Color = palette.line, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+    create("UIStroke", parent, { Color = styleFor(parent).theme.line, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 end
 
 local function text(parent: Instance, className: string, value: string, size: number, props: Properties?)
+    local style = styleFor(parent)
     local properties: Properties = {
         Text = value,
-        TextSize = size,
-        Font = Enum.Font.GothamMedium,
-        TextColor3 = palette.text,
+        TextSize = math.round(size * style.textScale),
+        Font = style.font,
+        TextColor3 = style.theme.text,
         TextTruncate = Enum.TextTruncate.AtEnd,
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
@@ -59,7 +72,7 @@ end
 
 local function button(parent: Instance, title: string, size: UDim2, action: Action)
     local element = text(parent, "TextButton", title, 13, {
-        Size = size, BackgroundColor3 = palette.control, BackgroundTransparency = 0,
+        Size = size, BackgroundColor3 = styleFor(parent).theme.control, BackgroundTransparency = 0,
     })
     round(element, 8)
     element.Activated:Connect(action)
@@ -68,8 +81,8 @@ end
 
 local function field(parent: Instance, placeholder: string, size: UDim2)
     local element = text(parent, "TextBox", "", 14, {
-        Size = size, BackgroundColor3 = palette.control, BackgroundTransparency = 0,
-        PlaceholderText = placeholder, PlaceholderColor3 = palette.muted, ClearTextOnFocus = false,
+        Size = size, BackgroundColor3 = styleFor(parent).theme.control, BackgroundTransparency = 0,
+        PlaceholderText = placeholder, PlaceholderColor3 = styleFor(parent).theme.muted, ClearTextOnFocus = false,
         TextXAlignment = Enum.TextXAlignment.Left,
     })
     round(element, 8)
@@ -78,10 +91,28 @@ local function field(parent: Instance, placeholder: string, size: UDim2)
 end
 
 local function animate(target: Instance, duration: number, properties: Properties)
-    local tween = TweenService:Create(target, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
+    local style = styleFor(target)
+    if style.animations == false then
+        for key, value in pairs(properties) do (target :: any)[key] = value end
+        return
+    end
+    local tween = TweenService:Create(target, TweenInfo.new(duration / (style.animationSpeed or 1), Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties)
     tween.Completed:Once(function() tween:Destroy() end)
     tween:Play()
 end
+
+export type NotificationPosition = "TopLeft" | "TopCenter" | "TopRight" | "BottomLeft" | "BottomCenter" | "BottomRight"
+
+export type NotificationSettings = {
+    Position: NotificationPosition?,
+    Offset: Vector2?,
+    Width: number?,
+    Gap: number?,
+    MaxVisible: number?,
+    Duration: number?,
+    Icon: string?,
+    Dismissible: boolean?,
+}
 
 export type WindowOptions = {
     Parent: PlayerGui?,
@@ -89,12 +120,28 @@ export type WindowOptions = {
     Id: string?,
     OpenOnLoad: boolean?,
     ToggleKeys: {Enum.KeyCode}?,
+    Theme: {[string]: Color3}?,
+    Font: Enum.Font?,
+    TextScale: number?,
+    CornerRadius: number?,
+    MaxSize: Vector2?,
+    WindowPosition: UDim2?,
+    DisplayOrder: number?,
+    LauncherText: string?,
+    Animations: boolean?,
+    AnimationSpeed: number?,
+    Notifications: NotificationSettings?,
 }
 
 export type NotificationOptions = {
     Title: string?,
     Text: string,
     Duration: number?,
+    Icon: string?,
+    Accent: Color3?,
+    BackgroundColor: Color3?,
+    TextColor: Color3?,
+    Dismissible: boolean?,
 }
 
 local Window = {}
@@ -107,23 +154,39 @@ Section.__index = Section
 function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local settings = options or {}
     local guiName = settings.Id or "CustomScriptUI"
+    local palette = table.clone(defaultTheme)
+    for key, value in pairs(settings.Theme or {}) do
+        if palette[key] and typeof(value) == "Color3" then palette[key] = value end
+    end
+    local notificationSettings = settings.Notifications or {}
+    local margin = notificationSettings.Offset or Vector2.new(14, 14)
+    local style = {
+        theme = palette, font = settings.Font or Enum.Font.GothamMedium,
+        textScale = bounded(settings.TextScale, 1, 0.9, 1.2),
+        cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
+        animations = settings.Animations ~= false,
+        animationSpeed = bounded(settings.AnimationSpeed, 1, 0.25, 4),
+    }
     local toggleKeys = settings.ToggleKeys or {Enum.KeyCode.RightShift, Enum.KeyCode.RightControl}
     local pressedKeys = {}
     local self = setmetatable({
         tabs = {}, records = {}, connections = {}, notices = {}, active = nil, destroyed = false,
+        style = style, notificationSettings = notificationSettings, noticeMargin = margin, noticeSerial = 0,
+        windowPosition = settings.WindowPosition or UDim2.fromScale(0.5, 0.5),
     }, Window)
     local existing = parent:FindFirstChild(guiName)
     if existing then existing:Destroy() end
     self.gui = create("ScreenGui", parent, {
-        Name = guiName, ResetOnSpawn = false, Enabled = true, DisplayOrder = 100, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        Name = guiName, ResetOnSpawn = false, Enabled = true, DisplayOrder = math.round(bounded(settings.DisplayOrder, 100, 0, 10000)), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
+    windowStyles[self.gui] = style
     self.shell = frame(self.gui, palette.background, {
         Size = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5), ClipsDescendants = true,
+        Position = self.windowPosition, ClipsDescendants = true,
     })
     round(self.shell, 16)
     outline(self.shell)
-    create("UISizeConstraint", self.shell, { MaxSize = Vector2.new(1000, 650) })
+    create("UISizeConstraint", self.shell, { MaxSize = settings.MaxSize or Vector2.new(1000, 650) })
 
     local top = frame(self.shell, palette.rail, { Size = UDim2.new(1, 0, 0, 56) })
     text(top, "TextLabel", title or "", 17, {
@@ -133,17 +196,19 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     findButton.Position = UDim2.new(1, -146, 0, 10)
     local hideButton = button(top, "—", UDim2.fromOffset(36, 36), function() self:SetOpen(false) end)
     hideButton.Position = UDim2.new(1, -46, 0, 10)
-    self.launcher = button(self.gui, "Open UI", UDim2.fromOffset(112, 42), function() self:SetOpen(true) end)
+    self.launcher = button(self.gui, settings.LauncherText or "Open UI", UDim2.fromOffset(112, 42), function() self:SetOpen(true) end)
     self.launcher.AnchorPoint = Vector2.new(0, 1)
     self.launcher.Position = UDim2.new(0, 14, 1, -14)
     self.launcher.Visible = false
     self.notifications = frame(self.gui, palette.background, {
-        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 14),
-        Size = UDim2.new(1, -28, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(1, -math.max(0, margin.X) * 2, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1, ZIndex = 20,
     })
-    create("UISizeConstraint", self.notifications, { MaxSize = Vector2.new(330, 1000) })
-    stack(self.notifications, 8)
+    create("UISizeConstraint", self.notifications, {
+        MaxSize = Vector2.new(bounded(notificationSettings.Width, 330, 210, 600), 1000),
+    })
+    self.noticeLayout = stack(self.notifications, bounded(notificationSettings.Gap, 8, 0, 24))
+    self:SetNotificationPosition(notificationSettings.Position or "TopRight")
 
     self.nav = create("ScrollingFrame", self.shell, {
         BackgroundColor3 = palette.rail, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
@@ -256,32 +321,71 @@ function Window:SetOpen(visible: boolean)
     self.launcher.Visible = not visible
     if visible then
         self.shell.Visible = true
-        self.shell.Position = UDim2.new(0.5, 0, 0.5, 10)
-        animate(self.shell, 0.2, { Position = UDim2.fromScale(0.5, 0.5) })
+        self.shell.Position = self.windowPosition + UDim2.fromOffset(0, 10)
+        animate(self.shell, 0.2, { Position = self.windowPosition })
     else
         self.shell.Visible = false
     end
 end
 
+function Window:SetNotificationPosition(position: NotificationPosition)
+    local positions = {
+        TopLeft = Vector2.new(0, 0), TopCenter = Vector2.new(0.5, 0), TopRight = Vector2.new(1, 0),
+        BottomLeft = Vector2.new(0, 1), BottomCenter = Vector2.new(0.5, 1), BottomRight = Vector2.new(1, 1),
+    }
+    local anchor = positions[position]
+    if not anchor then return false end
+    local margin = self.noticeMargin
+    self.notifications.AnchorPoint = anchor
+    self.notifications.Position = UDim2.new(
+        anchor.X, math.max(0, margin.X) * (1 - 2 * anchor.X),
+        anchor.Y, math.max(0, margin.Y) * (1 - 2 * anchor.Y)
+    )
+    for _, notice in ipairs(self.notices) do
+        notice.slot.LayoutOrder = anchor.Y == 1 and notice.order or -notice.order
+    end
+    return true
+end
+
 function Window:Notify(options: NotificationOptions)
     if self.destroyed then return end
-    if #self.notices >= 3 then self.notices[1].dismiss() end
-    local notice = {timer = nil}
+    local settings = self.notificationSettings
+    local palette = self.style.theme
+    if #self.notices >= math.floor(bounded(settings.MaxVisible, 3, 1, 6)) then self.notices[1].dismiss() end
+    self.noticeSerial += 1
+    local anchor = self.notifications.AnchorPoint
+    local order = self.noticeSerial
+    local icon = options.Icon or settings.Icon or ""
+    local accent = options.Accent or palette.accent
+    local dismissible = options.Dismissible
+    if dismissible == nil then dismissible = settings.Dismissible ~= false end
     local slot = frame(self.notifications, palette.background, {
-        Size = UDim2.new(1, 0, 0, 88), BackgroundTransparency = 1, ClipsDescendants = true,
+        Size = UDim2.new(1, 0, 0, 94), BackgroundTransparency = 1, ClipsDescendants = true,
+        LayoutOrder = anchor.Y == 1 and order or -order,
     })
-    local card = frame(slot, palette.card, {
-        Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(20, 0),
+    local notice = {timer = nil, slot = slot, order = order}
+    local card = frame(slot, options.BackgroundColor or palette.card, {
+        Size = UDim2.new(1, -2, 1, -2),
+        Position = UDim2.fromOffset(1 + (anchor.X < 0.5 and -18 or anchor.X > 0.5 and 18 or 0), 1),
     })
     round(card, 10)
     outline(card)
+    local stripe = frame(card, accent, { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(6, 10) })
+    round(stripe, 2)
+    if icon ~= "" then
+        text(card, "TextLabel", icon, 18, {
+            Position = UDim2.fromOffset(14, 10), Size = UDim2.fromOffset(24, 26), TextColor3 = accent,
+        })
+    end
+    local inset = icon == "" and 16 or 46
     text(card, "TextLabel", options.Title or "Notification", 14, {
-        Size = UDim2.new(1, -54, 0, 28), Position = UDim2.fromOffset(12, 6), TextColor3 = palette.accent,
-        TextXAlignment = Enum.TextXAlignment.Left,
+        Size = UDim2.new(1, -inset - (dismissible and 42 or 12), 0, 28),
+        Position = UDim2.fromOffset(inset, 8), TextColor3 = accent, TextXAlignment = Enum.TextXAlignment.Left,
     })
     text(card, "TextLabel", options.Text, 13, {
-        Size = UDim2.new(1, -24, 0, 40), Position = UDim2.fromOffset(12, 35),
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true,
+        Size = UDim2.new(1, -inset - 12, 0, 46), Position = UDim2.fromOffset(inset, 37),
+        TextColor3 = options.TextColor or palette.text, TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true,
     })
     notice.dismiss = function()
         local index = table.find(self.notices, notice)
@@ -293,16 +397,20 @@ function Window:Notify(options: NotificationOptions)
         end
         slot:Destroy()
     end
-    local close = button(card, "×", UDim2.fromOffset(30, 30), notice.dismiss)
-    close.Position = UDim2.new(1, -38, 0, 6)
+    if dismissible then
+        local close = button(card, "×", UDim2.fromOffset(30, 30), notice.dismiss)
+        close.Position = UDim2.new(1, -38, 0, 6)
+    end
     table.insert(self.notices, notice)
-    animate(card, 0.18, { Position = UDim2.fromOffset(0, 0) })
-    local duration = options.Duration or 4
-    if duration ~= duration then duration = 4 end
-    notice.timer = task.delay(math.clamp(duration, 1, 20), function()
-        notice.timer = nil
-        notice.dismiss()
-    end)
+    animate(card, 0.18, { Position = UDim2.fromOffset(1, 1) })
+    local duration = bounded(options.Duration or settings.Duration, 4, 0, 120)
+    if duration > 0 then
+        notice.timer = task.delay(duration, function()
+            notice.timer = nil
+            notice.dismiss()
+        end)
+    end
+    return notice.dismiss
 end
 
 function Window:CloseModal()
@@ -313,6 +421,7 @@ function Window:CloseModal()
 end
 
 function Window:RenderResults()
+    local palette = self.style.theme
     if not self.entries then return end
     for _, child in ipairs(self.results:GetChildren()) do
         if child:IsA("GuiObject") then child:Destroy() end
@@ -366,10 +475,8 @@ function Window:Search()
                     local page = record.tab.page
                     local topOffset = record.row.AbsolutePosition.Y - page.AbsolutePosition.Y + page.CanvasPosition.Y - 12
                     page.CanvasPosition = Vector2.new(0, math.max(0, topOffset))
-                    local tween = TweenService:Create(record.row, TweenInfo.new(0.35), { BackgroundColor3 = palette.card })
-                    record.row.BackgroundColor3 = palette.accentSurface
-                    tween.Completed:Once(function() tween:Destroy() end)
-                    tween:Play()
+                    record.row.BackgroundColor3 = self.style.theme.accentSurface
+                    animate(record.row, 0.35, { BackgroundColor3 = self.style.theme.card })
                 end)
             end,
         })
@@ -378,6 +485,7 @@ function Window:Search()
 end
 
 function Window:Select(tab)
+    local palette = self.style.theme
     local changed = self.active ~= tab
     self.active = tab
     self.title.Text = tab.name
@@ -394,9 +502,10 @@ function Window:Select(tab)
     end
 end
 
-function Window:AddTab(name: string)
+function Window:AddTab(name: string, icon: string?)
+    local palette = self.style.theme
     local tab = setmetatable({ owner = self, name = name, sections = {} }, Tab)
-    tab.button = button(self.nav, name, UDim2.fromOffset(118, 40), function()
+    tab.button = button(self.nav, icon and icon .. "  " .. name or name, UDim2.fromOffset(118, 40), function()
         self:CloseModal()
         self:Select(tab)
     end)
@@ -421,6 +530,7 @@ function Window:AddTab(name: string)
 end
 
 function Tab:AddSection(title: string)
+    local palette = self.owner.style.theme
     local section = setmetatable({ tab = self, size = 0 }, Section)
     section.card = frame(self.grid, palette.card, {
         AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = #self.sections + 1,
@@ -440,6 +550,7 @@ function Tab:AddSection(title: string)
 end
 
 function Section:Row(title: string, width: number)
+    local palette = self.tab.owner.style.theme
     self.size += 1
     local row = frame(self.card, palette.card, { Size = UDim2.new(1, 0, 0, 48), LayoutOrder = self.size })
     round(row, 6)
@@ -459,12 +570,14 @@ function Section:Row(title: string, width: number)
 end
 
 function Section:Label(value: string)
+    local palette = self.tab.owner.style.theme
     local _, label = self:Row(value, 0)
     label.TextColor3 = palette.muted
     return label
 end
 
 function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) -> ())
+    local palette = self.tab.owner.style.theme
     local row = self:Row(title, 56)
     local value = initial
     local update

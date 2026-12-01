@@ -853,6 +853,16 @@ end
 
 local pageScrollInset = 10
 local pageContentInset = 8
+local gripRows = 24
+
+local function resizeGripSpan(edge: number, radius: number, y: number): (number, number)
+    local dy = edge - y
+    local start = edge - math.sqrt(math.max(0, edge * edge - dy * dy))
+    local cornerStart = edge - radius
+    local cornerY = math.max(0, y - cornerStart)
+    local finish = cornerStart + math.sqrt(math.max(0, radius * radius - cornerY * cornerY))
+    return start, math.max(start, finish)
+end
 
 function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local settings = options or {}
@@ -1005,25 +1015,49 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Position = UDim2.fromScale(1, 1), ZIndex = 4, Selectable = false, Visible = self.resizable,
     })
     local gripFace = frame(self.grip, palette.control, {
-        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -7, 1, -7),
-        Size = UDim2.fromOffset(28, 28), Active = false,
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, Active = false,
     })
-    round(gripFace, 10)
-    local gripStroke = outline(gripFace)
-    local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 18, UDim2.fromScale(0.5, 0.5))
-    if gripGlyph then gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5) end
+    local gripBands = table.create(gripRows)
+    for index = 1, gripRows do
+        local band = frame(gripFace, palette.control, {Active = false})
+        local rim = frame(band, palette.line, {Size = UDim2.new(0, 1, 1, 0), Active = false})
+        gripBands[index] = {fill = band, rim = rim}
+    end
+    local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 15, UDim2.fromScale(0.59, 0.59))
+    if gripGlyph then
+        gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
+        gripGlyph.ZIndex = 2
+    end
+    self.updateGripShape = function()
+        local radius = math.round(16 * style.cornerRadius / 12)
+        local edge = math.max(24, radius + 4)
+        gripFace.Size = UDim2.fromOffset(edge, edge)
+        for index, band in ipairs(gripBands) do
+            local top = math.floor((index - 1) * edge / gripRows)
+            local bottom = math.floor(index * edge / gripRows)
+            local x, finish = resizeGripSpan(edge, radius, 0.5 * (top + bottom))
+            local left = math.floor(x + 0.5)
+            local width = math.max(0, math.floor(finish) - left)
+            band.fill.Position = UDim2.fromOffset(left, top)
+            band.fill.Size = UDim2.fromOffset(width, bottom - top)
+            band.fill.Visible = width > 0
+        end
+    end
     local hovering = false
     local held = false
     local function updateGrip()
+        local fill = held and palette.accentSurface or hovering and palette.control:Lerp(palette.text, 0.10) or palette.control
+        local rim = held and palette.accent or palette.line
         local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
+        for _, band in ipairs(gripBands) do
+            band.fill.BackgroundColor3 = fill
+            band.rim.BackgroundColor3 = rim
+        end
         tintIcon(gripParts, color)
-        animate(gripFace, 0.14, {
-            BackgroundColor3 = held and palette.accentSurface or palette.control,
-            BackgroundTransparency = (hovering or held) and 0 or 0.18,
-        })
-        animate(gripStroke, 0.14, {Color = held and palette.accent or palette.line, Transparency = held and 0 or 0.35})
     end
     bindAccent(style, gripFace, updateGrip)
+    self.updateGripShape()
     updateGrip()
     self.grip.MouseEnter:Connect(function()
         hovering = true
@@ -1497,6 +1531,7 @@ function Window:SetCornerRadius(radius: number)
     if self.destroyed then return end
     local style = self.style
     style.cornerRadius = bounded(radius, style.cornerRadius, 0, 24)
+    if self.updateGripShape then self.updateGripShape() end
     if self.patternRoot then
         local inset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
         self.patternRoot.Position = UDim2.fromOffset(inset, inset)

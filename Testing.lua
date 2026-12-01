@@ -69,6 +69,9 @@ local function frame(parent: Instance, color: Color3, props: Properties?)
 end
 
 local iconMasks = {
+    info = "000000000001100000000000000000016adeeda6200000000000007efffeefffe810000000001bffa531125affc200000001cfc4000000003bfd2000000cfb100000000000afd100007fc100000bc100000bf90001ef3000000de1000002ef2006fb00000001100000009f800af500000000000000004fc00df20000000bc10000001ee11ee10000000ef20000000df21ee10000000cf20000000df20df20000000df20000001ee10af50000000df20000003fc006fa0000000df20000008f8002ef2000000cd1000001ef30008fb00000011000000afa00001dfa0000000000008fe2000002dfb2000000002afe400000002dfe94100138efe400000000019fffeddefffa200000000000027ceffec830000000000000000012210000000000",
+    sidebar = "0000000000000000000000000000011111111111111100000008deeeeeeeeeeeeeee9100008ffeeeffeeeeeeeeeffa0000ef4111df3111111113ef2001ee0000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ef3000df2000000002ef20009fedddffdddddddddefb00001affffffffffffffffb100000022222222222222220000000000000000000000000000",
+    sort = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001bc100000000000000000001bffc1000000000000000001bfdcfc10000000000000001bfd21cfc100000000000000bfd2001cfd10000000000000cd200001ce10000000000000110000001100000000000000000000000000000000000000000000000000000000000000000000000000000000000000bc100001bc10000000000000cfc1001bfe100000000000001cfc10bfd20000000000000001cfcbfd2000000000000000001cffd200000000000000000001cd20000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000000000000000000",
     search = "000000000000000000000000000000000000000000000000000000016cccc72000000000000001aefffffffb2000000000003dfe943349efd40000000002efb20000002bff300000000afb0000000000afb00000003fe200000000001ef40000009f90000000000007fa000000bf40000000000003fc000001ef20000000000001fe100001ef20000000000001ee100000bf40000000000003fc0000009f80000000000007fa0000004fe200000000001ef50000000afa00000000009fb000000003ffa10000001aff40000000004efd832237dfffb10000000002bffffffffb4cfc1000000000027dddd83001cfc1000000000000000000001cfc0000000000000000000001cc00000000000000000000000000000000000000000000000000",
     overview = "000000000000000000000000000000000069c700000000000000000009ffffa00000000000000001bfe65dfb100000000000002cfc2002cfc2000000000004efb100001bfd30000000005ff9000000009fe500000008ff700000000008ff6000005fe60000000000006ff70000cf6000000000000005fe0001ee1000000000000001fd0001ee10005bbcdeb10002fd0001ee1000bffffffb0002fd0001ee1000af6212ef1002fd0001ee1000bf3001ee1002fd0001ee1000bf4001ee1003fc0001ee1000bf3001ee1003fc0001ee1000cf3001ee1003fc0001ee1000cf2001ee1002fc0000cf7333df4223ee2116fd00004fffffffffffffeeeff8000008bbbbddccccddddec5000000000000000000100000000000000000000000000000000",
     controls = "0000000000000000000000000000000000000000000000000000bb00000bb00000bb00000001ff10001ff10001ff10000001ee10001ee10001ee10000001ee10001ee10001ee10000001ee10001ee10001ee10000001ee100beffeb001ee10000001ee100bffffb001ee10000001ff100022220001ee10000000bb000000000001ee100000000000000bb00001ff100000000000001ff10000bb000000bddddb001ee1000000000000bffffb001ee100000000000003ee30001ee100bddddb000001ee10001ee100bffffb000001ee10001ee10003ee30000001ee10001ee10001ee10000001ee10001ee10001ee10000001ff10001ff10001ff10000000bb00000bb00000bb0000000000000000000000000000000000000000000000000000",
@@ -80,8 +83,6 @@ local iconMasks = {
     plus = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb0000000000000000000001ef2000000000000000000000df2000000000000000000000df2000000000000000000000df2000000000000000000000df2000000000000000000001df200000000000000bedddddffdddddeb00000000bffffffffffffffb000000000222222df3222220000000000000000df1000000000000000000000df2000000000000000000000df2000000000000000000000df2000000000000000000001ef2000000000000000000000bb00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
     chevron = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cc1000000001bc0000000000cfc10000001bfc00000000001cfc100001bfc2000000000001cfc1001bfc200000000000001cfc10bfc20000000000000001cfbbfd2000000000000000001cffd200000000000000000001bc20000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
     layers = "00000000000000000000000000000000039cc9300000000000000004affffffa40000000000005bffe8338effc5000000016cffd72000017dffd610003dffc610000000015cffe300cfb4000000000000004afc00cfa30000000000000029fc003effb500000000004bffe300017dffc61000015cffe8200000016cffd7227dffd6100000bc00005bffffffb51000cb00cfb400004adda400004afc003dffc610000000015bffe300016cffd82000027dffd7100000004afffa339effb5100000bc000039effffe930000cb00cfb4000017dd7200004afc003dffc610000100015bffe300016cffd82000027dffd7100000004afffa339effb500000000000039effffe93000000000000000016cd72000000000000000000000000000000000",
-    maximize = "000000000000000000000000000000000000000000000000000010000000000000010000000bdddddeb00bedddddb000001fffffffb00bfffffff200001ee32222000022222df200001ee10000000000000df200001ee10000000000000df200001ee10000000000000df200001ff10000000000001ef200000bb00000000000000bb000000000000000000000000000000000000000000000000000000bb00000000000000bb000001ff10000000000001ef200001ee10000000000000df200001ee10000000000000df200001ee10000000000000df200001ee21111000011111df200001ffeeeeeb00beeeeeff200000beeeeeeb00beeeeeeb100000011111100001111110000000000000000000000000000000000000000000000000000",
-    restore = "000000000000000000000000000000000000000000000000000000000000000000000000000000000bb00bb000000000000000001ff10ef200000000000000001ee10df200000000000000001ee10df200000000000beddddff10efddddeb000000bffffffb00bffffffb000000022222200002222220000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011111100001111110000000beeeeeeb00beeeeeeb000000beeeeeff10efeeeeeb000000011112ee10df311110000000000001ee10df200000000000000001ff10ef200000000000000000bb00bb000000000000000000000000000000000000000000000000000000000000000000000000000000000",
     resize = "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001bc000000000000000000001bfc00000000000000000001bfc20000000000000000001bfc20000000000000000001bfc20000000000000000001bfc20000000000000000001bfc20000000000000000001bfc2000bc00000000000001bfc2001bfc0000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2001bfc2001bc0000000cfc2000cfc2000cfc0000000cc20000cc20000cc2000000000000000000000000000000000000000000000000000000000000000000000000000",
 }
 
@@ -210,6 +211,23 @@ local function button(parent: Instance, title: string, size: UDim2, action: Acti
     return element
 end
 
+local function styleButton(element: TextButton, quiet: boolean?)
+    local theme = styleFor(element).theme
+    element.AutoButtonColor = false
+    local hover, focused, pressed = false, false, false
+    local function refresh()
+        element.BackgroundColor3 = theme.control:Lerp(pressed and theme.accent or theme.text, pressed and 0.19 or (hover or focused) and 0.09 or 0)
+        element.BackgroundTransparency = quiet and not (hover or focused or pressed) and 1 or 0
+    end
+    element.MouseEnter:Connect(function() hover = true refresh() end)
+    element.MouseLeave:Connect(function() hover, pressed = false, false refresh() end)
+    element.SelectionGained:Connect(function() focused = true refresh() end)
+    element.SelectionLost:Connect(function() focused, pressed = false, false refresh() end)
+    element.MouseButton1Down:Connect(function() pressed = true refresh() end)
+    element.MouseButton1Up:Connect(function() pressed = false refresh() end)
+    refresh()
+end
+
 local function field(parent: Instance, placeholder: string, size: UDim2)
     local element = text(parent, "TextBox", "", 14, {
         Size = size, BackgroundColor3 = styleFor(parent).theme.control, BackgroundTransparency = 0,
@@ -288,6 +306,7 @@ export type NotificationOptions = {
 
 export type LabelOptions = { Color: Color3?, RichText: boolean? }
 export type TabOptions = { Columns: number?, Dock: boolean? }
+export type ControlOptions = { Description: string? }
 export type SectionOptions = { Collapsible: boolean?, Collapsed: boolean? }
 export type ListEntry = { title: string, action: Action }
 
@@ -336,7 +355,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         minSize = settings.MinSize or Vector2.new(390, 300),
         maxSize = settings.MaxSize or Vector2.new(1280, 900),
         resizable = settings.Resizable ~= false,
-        maximized = false,
+        maximized = false, navigationHidden = false, descriptionsVisible = false,
     }, Window)
     local existing = parent:FindFirstChild(guiName)
     if existing then existing:Destroy() end
@@ -394,24 +413,32 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Position = UDim2.fromOffset(30, 0), Size = UDim2.new(1, -35, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Button,
     })
-    local hideButton = button(top, "", UDim2.fromOffset(36, 36), function() self:SetOpen(false) end)
-    hideButton.BackgroundTransparency = 1
-    hideButton.TextColor3 = textColors.Muted
-    icon(hideButton, "minus", textColors.Muted, 18, UDim2.fromOffset(9, 9))
-    hideButton.Position = UDim2.new(1, -110, 0, 10)
-    local maximizeButton = button(top, "", UDim2.fromOffset(34, 36), function() self:SetMaximized(not self.maximized) end)
-    maximizeButton.Name = "MaximizeOrRestore"
-    maximizeButton.Position = UDim2.new(1, -76, 0, 10)
-    maximizeButton.BackgroundTransparency = 1
-    local _, maximizeIcon = icon(maximizeButton, "maximize", textColors.Muted, 16, UDim2.fromOffset(9, 10))
-    local _, restoreIcon = icon(maximizeButton, "restore", textColors.Muted, 16, UDim2.fromOffset(9, 10))
-    self.maximizeIcon, self.restoreIcon = maximizeIcon, restoreIcon
-    restoreIcon.Visible = false
-    local closeButton = button(top, "", UDim2.fromOffset(34, 36), function() self:RequestClose() end)
-    closeButton.Name = "CloseWindow"
-    closeButton.Position = UDim2.new(1, -42, 0, 10)
-    closeButton.BackgroundTransparency = 1
-    icon(closeButton, "close", textColors.Muted, 16, UDim2.fromOffset(9, 10))
+    local headerActions = {
+        { name = "ToggleDescriptions", glyph = "info", hint = "Show or hide control descriptions", action = function() self:SetDescriptionsVisible(not self.descriptionsVisible) end },
+        { name = "ToggleTabBar", glyph = "sidebar", hint = "Show or hide the tab bar", action = function() self:SetTabBarVisible(self.navigationHidden) end },
+        { name = "Minimize", glyph = "minus", hint = "Minimize the window", action = function() self:SetOpen(false) end },
+    }
+    local headerHint = text(top, "TextLabel", "", 12, {
+        Position = UDim2.new(1, -221, 0, 47), Size = UDim2.fromOffset(207, 27),
+        BackgroundColor3 = palette.control, BackgroundTransparency = 0, Visible = false, ZIndex = 4,
+    })
+    round(headerHint, 7)
+    outline(headerHint)
+    for index, entry in ipairs(headerActions) do
+        local control = button(top, "", UDim2.fromOffset(32, 34), entry.action)
+        control.Name = entry.name
+        control.Position = UDim2.new(1, -112 + (index - 1) * 34, 0, 11)
+        styleButton(control, true)
+        control.MouseEnter:Connect(function()
+            headerHint.Text = entry.hint
+            headerHint.Visible = true
+        end)
+        control.MouseLeave:Connect(function() headerHint.Visible = false end)
+        control.Activated:Connect(function() headerHint.Visible = false end)
+        local parts = icon(control, entry.glyph, textColors.Muted, 16, UDim2.fromOffset(8, 9))
+        if index == 1 then self.descriptionIcon = parts end
+        if index == 2 then self.navigationIcon = parts end
+    end
 
     self.grip = create("TextButton", self.shell, {
         Name = "ResizeGrip", Text = "", BackgroundTransparency = 1, AutoButtonColor = false,
@@ -435,7 +462,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     end)
     self.grip.InputBegan:Connect(function(input)
         local kind = input.UserInputType
-        if not self.resizable or self.maximized or self.pointerDrag or self.modal.Visible then return end
+        if not self.resizable or self.maximized or self.pointerDrag or self.modal.Visible or self.closeDropdown then return end
         if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then return end
         local start = input.Position
         local size = self.shell.AbsoluteSize
@@ -545,33 +572,39 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
 
     function self:Resize(force: boolean?)
         local width = self.shell.AbsoluteSize.X
+        headerHint.Visible = false
         local compact = width < 650
         local narrow = width < 430
-        local stacked = width < 770
+        local navigationHidden = self.navigationHidden
+        local stacked = width - ((compact or navigationHidden) and 0 or 180) < 590
         if self.compact == compact and self.narrow == narrow and self.stacked == stacked and not force then return end
         self.compact, self.narrow, self.stacked = compact, narrow, stacked
-        findButton.Visible = compact
+        self:CloseDropdown()
+        findButton.Visible = compact or navigationHidden
         findCaption.Visible = not narrow
         findButton.Size = UDim2.fromOffset(narrow and 36 or 92, 36)
         findButton.Position = UDim2.new(1, narrow and -150 or -206, 0, 10)
-        sidebar.Visible = not compact
-        mobileHeader.Visible = compact
+        sidebar.Visible = not compact and not navigationHidden
+        mobileHeader.Visible = compact or navigationHidden
         brandTitle.Size = compact and UDim2.new(1, -brandInset - (narrow and 154 or 210), 0, settings.Subtitle and 24 or 56)
             or UDim2.fromOffset(168 - brandInset, settings.Subtitle and 24 or 56)
         if subtitle then
             subtitle.Size = compact and UDim2.new(1, -brandInset - (narrow and 154 or 210), 0, 17) or UDim2.fromOffset(168 - brandInset, 17)
         end
-        self.dock.Visible = not compact and self.dockedTab ~= nil
-        self.sideSearch.Visible = not compact
+        self.dock.Visible = not compact and not navigationHidden and self.dockedTab ~= nil
+        self.sideSearch.Visible = not compact and not navigationHidden
+        self.nav.Visible = not navigationHidden
         self.nav.Position = UDim2.fromOffset(0, compact and 56 or 107)
         self.nav.Size = compact and UDim2.new(1, 0, 0, 56)
             or UDim2.new(0, 180, 1, self.dockedTab and -157 or -107)
         self.navLayout.FillDirection = compact and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         self.nav.ScrollingDirection = compact and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y
         self.nav.AutomaticCanvasSize = compact and Enum.AutomaticSize.X or Enum.AutomaticSize.Y
-        self.navDivider.Visible = not compact
-        self.body.Position = compact and UDim2.fromOffset(0, 112) or UDim2.fromOffset(180, 0)
-        self.body.Size = compact and UDim2.new(1, 0, 1, -112) or UDim2.new(1, -180, 1, 0)
+        self.navDivider.Visible = not compact and not navigationHidden
+        local left = (compact or navigationHidden) and 0 or 180
+        local topInset = navigationHidden and 56 or compact and 112 or 0
+        self.body.Position = UDim2.fromOffset(left, topInset)
+        self.body.Size = UDim2.new(1, -left, 1, -topInset)
         for _, tab in ipairs(self.tabs) do
             local parent = not compact and tab == self.dockedTab and self.dock or self.nav
             if tab.button.Parent ~= parent then tab.button.Parent = parent end
@@ -587,11 +620,14 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         end
     end
 
-    self.shell:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:Resize() end)
+    self.shell:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        self:CloseDropdown()
+        self:Resize()
+    end)
     self.viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:FitWindow() end)
     table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
         local key = input.KeyCode
-        if key == Enum.KeyCode.Escape and self.modal.Visible then
+        if key == Enum.KeyCode.Escape and (self.modal.Visible or self.closeDropdown) then
             self:CloseModal()
             return
         end
@@ -682,13 +718,32 @@ function Window:ReleasePointer()
     if drag and drag.finish then drag.finish() end
 end
 
+function Window:SetTabBarVisible(visible: boolean)
+    if self.destroyed or self.navigationHidden ~= visible then return end
+    self.navigationHidden = not visible
+    tintIcon(self.navigationIcon, self.navigationHidden and self.style.theme.accent or self.style.textColors.Muted)
+    self:Resize(true)
+end
+
+function Window:SetDescriptionsVisible(visible: boolean)
+    if self.destroyed or self.descriptionsVisible == visible then return end
+    self:CloseDropdown()
+    self.descriptionsVisible = visible
+    tintIcon(self.descriptionIcon, visible and self.style.theme.accent or self.style.textColors.Muted)
+    for _, record in ipairs(self.records) do
+        if record.description then
+            record.description.Visible = visible
+            record.row.AutomaticSize = visible and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
+            record.label.Size = UDim2.new(1, -record.controlWidth - 8, visible and 0 or 1, visible and 30 or 0)
+        end
+    end
+end
+
 function Window:SetMaximized(maximized: boolean)
     if self.destroyed then return end
     self:ReleasePointer()
     self.maximized = maximized
     self.grip.Visible = self.resizable and not maximized
-    self.maximizeIcon.Visible = not maximized
-    self.restoreIcon.Visible = maximized
     self:FitWindow()
 end
 
@@ -752,6 +807,8 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
     if style.textColors.NavigationActive == theme.accent then style.textColors.NavigationActive = color end
     if style.textColors.NotificationTitle == theme.accent then style.textColors.NotificationTitle = color end
     theme.accent = color
+    if self.descriptionsVisible then tintIcon(self.descriptionIcon, color) end
+    if self.navigationHidden then tintIcon(self.navigationIcon, color) end
     theme.accentSurface = surface or theme.rail:Lerp(color, 0.14)
     for object, apply in pairs(style.accentBindings) do
         if object.Parent then apply(object, color, theme.accentSurface) end
@@ -863,6 +920,7 @@ function Window:Notify(options: NotificationOptions)
 end
 
 function Window:CloseModal()
+    self:CloseDropdown()
     self.modal.Visible = false
     if self.closeColorPicker then
         self:ReleasePointer()
@@ -958,6 +1016,7 @@ function Window:Search()
 end
 
 function Window:Select(tab)
+    self:CloseDropdown()
     local palette = self.style.theme
     local changed = self.active ~= tab
     self.active = tab
@@ -1078,7 +1137,7 @@ function Section:SetCollapsed(collapsed: boolean)
     if self.indicator then self.indicator.Rotation = collapsed and 0 or 180 end
 end
 
-function Section:Row(title: string, width: number)
+function Section:Row(title: string, width: number, options: ControlOptions?)
     local palette = self.tab.owner.style.theme
     self.size += 1
     local row = frame(self.content, palette.card, { Size = UDim2.new(1, 0, 0, 44), LayoutOrder = self.size })
@@ -1097,7 +1156,22 @@ function Section:Row(title: string, width: number)
         row.Size = UDim2.new(1, 0, 0, 4)
         row.AutomaticSize = Enum.AutomaticSize.Y
     end
-    table.insert(self.tab.owner.records, { tab = self.tab, section = self, title = title, row = row })
+    local owner = self.tab.owner
+    local description
+    if options and options.Description and options.Description ~= "" then
+        if owner.descriptionsVisible then
+            label.Size = UDim2.new(1, -width - 8, 0, 30)
+            row.AutomaticSize = Enum.AutomaticSize.Y
+        end
+        description = text(row, "TextLabel", options.Description, 12, {
+            Size = UDim2.new(1, -width - 8, 0, 0), Position = UDim2.fromOffset(0, 28),
+            AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
+            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = owner.style.textColors.Muted,
+            Visible = owner.descriptionsVisible,
+        })
+        create("UIPadding", description, { PaddingBottom = UDim.new(0, 7) })
+    end
+    table.insert(owner.records, { tab = self.tab, section = self, title = title, row = row, description = description, label = label, controlWidth = width })
     return row, label
 end
 
@@ -1112,9 +1186,9 @@ function Section:Label(value: string, options: LabelOptions?)
     return label
 end
 
-function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) -> ())
+function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) -> (), options: ControlOptions?)
     local palette = self.tab.owner.style.theme
-    local row = self:Row(title, 56)
+    local row = self:Row(title, 56, options)
     local value = initial
     local update
     local control = button(row, "", UDim2.fromOffset(52, 42), function()
@@ -1149,14 +1223,15 @@ function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) ->
     update(false)
 end
 
-function Section:Button(title: string, caption: string, action: Action)
-    local row = self:Row(title, 108)
+function Section:Button(title: string, caption: string, action: Action, options: ControlOptions?)
+    local row = self:Row(title, 108, options)
     local element = button(row, caption, UDim2.fromOffset(106, 32), action)
     element.Position = UDim2.new(1, -106, 0, 6)
+    styleButton(element)
 end
 
-function Section:Input(title: string, initial: string, onChanged: (string) -> ())
-    local row = self:Row(title, 132)
+function Section:Input(title: string, initial: string, onChanged: (string) -> (), options: ControlOptions?)
+    local row = self:Row(title, 132, options)
     local control = field(row, title, UDim2.fromOffset(130, 32))
     control.Position = UDim2.new(1, -130, 0, 6)
     control.Text = initial
@@ -1169,33 +1244,153 @@ function Section:Input(title: string, initial: string, onChanged: (string) -> ()
     end)
 end
 
-function Section:Dropdown(title: string, values: { string }, initial: string, onChanged: (string) -> ())
-    local row = self:Row(title, 132)
+local dropdownRowHeight = 30
+local dropdownLimit = 8
+
+local function dropdownBounds(size: Vector2, position: Vector2, anchor: Vector2, count: number): (number, number, number, number)
+    local edge, gap = 8, 5
+    local above = position.Y - gap - edge
+    local below = size.Y - position.Y - anchor.Y - gap - edge
+    local desired = 43 + math.clamp(count, 1, dropdownLimit) * dropdownRowHeight
+    local opensBelow = below >= desired or below >= above
+    local height = math.min(desired, math.max(43 + dropdownRowHeight, opensBelow and below or above), math.max(1, size.Y - 2 * edge))
+    local width = math.min(math.max(anchor.X, 186), math.max(1, size.X - 2 * edge))
+    local left = math.clamp(position.X + anchor.X - width, edge, math.max(edge, size.X - width - edge))
+    local top = opensBelow and position.Y + anchor.Y + gap or position.Y - height - gap
+    return left, math.clamp(top, edge, math.max(edge, size.Y - height - edge)), width, height
+end
+
+function Window:CloseDropdown()
+    if self.closeDropdown then self.closeDropdown() end
+end
+
+local function makeDropdown(owner)
+    local theme = owner.style.theme
+    local layer = frame(owner.shell, theme.background, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5, Visible = false,
+    })
+    local backdrop = create("TextButton", layer, {
+        Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Selectable = false,
+    })
+    backdrop.Activated:Connect(function() owner:CloseDropdown() end)
+    local panel = frame(layer, theme.card, { Active = true, ZIndex = 2 })
+    round(panel, 10)
+    outline(panel)
+    local query = field(panel, "Search options", UDim2.new(1, -12, 0, 30))
+    query.Position = UDim2.fromOffset(6, 6)
+    local list = create("ScrollingFrame", panel, {
+        Position = UDim2.fromOffset(6, 38), Size = UDim2.new(1, -12, 1, -43), BackgroundTransparency = 1,
+        BorderSizePixel = 0, ScrollBarThickness = 3, ScrollingDirection = Enum.ScrollingDirection.Y,
+        CanvasSize = UDim2.fromOffset(0, 0), ClipsDescendants = true,
+    })
+    local empty = text(list, "TextLabel", "No matches", 12, {
+        Size = UDim2.new(1, 0, 0, dropdownRowHeight), TextColor3 = owner.style.textColors.Muted,
+    })
+    local pool = table.create(dropdownLimit + 2)
+    local choices = {}
+    local matches = {}
+    local selected: string?
+    local choose: ((string) -> ())?
+    local function selectValue(value: string)
+        local callback = choose
+        owner:CloseDropdown()
+        if callback then callback(value) end
+    end
+    local function draw()
+        if not choose then return end
+        local first = math.floor(list.CanvasPosition.Y / dropdownRowHeight)
+        for index, item in ipairs(pool) do
+            local entry = matches[first + index]
+            item.value = entry and entry.value or nil
+            item.button.Visible = entry ~= nil
+            if entry then
+                local active = entry.value == selected
+                item.button.Position = UDim2.fromOffset(0, (first + index - 1) * dropdownRowHeight)
+                item.label.Text = entry.value
+                item.label.TextColor3 = active and theme.accent or owner.style.textColors.Button
+                item.highlight.BackgroundTransparency = active and 0 or 1
+                item.highlight.BackgroundColor3 = theme.accentSurface
+            end
+        end
+        empty.Visible = #matches == 0
+    end
+    for index = 1, dropdownLimit + 2 do
+        local item = {}
+        local control = button(list, "", UDim2.new(1, -4, 0, dropdownRowHeight - 2), function()
+            if item.value then selectValue(item.value) end
+        end)
+        styleButton(control, true)
+        item.button = control
+        item.highlight = frame(control, theme.accentSurface, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
+        round(item.highlight, 7)
+        item.label = text(control, "TextLabel", "", 13, {
+            Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -16, 1, 0), TextXAlignment = Enum.TextXAlignment.Left,
+        })
+        pool[index] = item
+    end
+    local function filter()
+        if not choose then return end
+        table.clear(matches)
+        local term = string.lower(query.Text)
+        for _, entry in ipairs(choices) do
+            if string.find(entry.key, term, 1, true) then table.insert(matches, entry) end
+        end
+        list.CanvasSize = UDim2.fromOffset(0, math.max(1, #matches) * dropdownRowHeight)
+        list.CanvasPosition = Vector2.zero
+        draw()
+    end
+    query:GetPropertyChangedSignal("Text"):Connect(filter)
+    query.FocusLost:Connect(function(enter)
+        if enter and choose and matches[1] then selectValue(matches[1].value) end
+    end)
+    list:GetPropertyChangedSignal("CanvasPosition"):Connect(draw)
+    return function(anchor: GuiObject, values: {string}, current: string, callback: (string) -> ())
+        table.clear(choices)
+        for _, value in ipairs(values) do table.insert(choices, { key = string.lower(value), value = value }) end
+        local x, y, width, height = dropdownBounds(owner.shell.AbsoluteSize, anchor.AbsolutePosition - owner.shell.AbsolutePosition, anchor.AbsoluteSize, #choices)
+        panel.Size = UDim2.fromOffset(width, height)
+        panel.Position = UDim2.fromOffset(x, y)
+        selected = current
+        query.Text = ""
+        choose = callback
+        owner.closeDropdown = function()
+            owner.closeDropdown = nil
+            choose = nil
+            query:ReleaseFocus()
+            layer.Visible = false
+            table.clear(choices)
+            table.clear(matches)
+        end
+        layer.Visible = true
+        filter()
+        panel.Position = UDim2.fromOffset(x, y + 3)
+        animate(panel, 0.13, { Position = UDim2.fromOffset(x, y) })
+    end
+end
+
+function Section:Dropdown(title: string, values: { string }, initial: string, onChanged: (string) -> (), options: ControlOptions?)
+    local row = self:Row(title, 132, options)
     local owner = self.tab.owner
     local selection = initial
     local caption
-    local control = button(row, "", UDim2.fromOffset(130, 32), function()
-        local entries = {}
-        for _, value in ipairs(values) do
-            table.insert(entries, {
-                title = value,
-                action = function()
-                    owner:CloseModal()
-                    if value == selection then return end
-                    selection = value
-                    caption.Text = selection
-                    onChanged(selection)
-                end,
-            })
-        end
-        owner:OpenList(title, entries)
+    local control
+    control = button(row, "", UDim2.fromOffset(130, 32), function()
+        owner:CloseModal()
+        if not owner.showDropdown then owner.showDropdown = makeDropdown(owner) end
+        owner.showDropdown(control, values, selection, function(value)
+            if value == selection then return end
+            selection = value
+            caption.Text = selection
+            onChanged(selection)
+        end)
     end)
     control.Position = UDim2.new(1, -130, 0, 6)
+    styleButton(control)
     caption = text(control, "TextLabel", selection, 13, {
         Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -34, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = owner.style.textColors.Button,
     })
-    icon(control, "chevron", owner.style.textColors.Muted, 14, UDim2.new(1, -21, 0.5, -7))
+    icon(control, "sort", owner.style.textColors.Muted, 14, UDim2.new(1, -22, 0.5, -7))
 end
 
 local function sliderValue(value: number, minimum: number, maximum: number, step: number): number

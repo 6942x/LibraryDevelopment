@@ -588,7 +588,7 @@ type NotificationOptions = {
 
 type LabelOptions = { Color: Color3?, Accent: boolean?, RichText: boolean? }
 type TabOptions = { Columns: number?, Dock: boolean? }
-type ControlOptions = { Description: string?, Variant: string?, SaveKey: string? }
+type ControlOptions = { Description: string?, Variant: string?, SaveKey: string?, AllowEmpty: boolean?, Placeholder: string? }
 type SectionOptions = { Collapsible: boolean?, Collapsed: boolean? }
 type ListEntry = { title: string, action: Action, subtitle: string?, glyph: string? }
 
@@ -1131,7 +1131,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     if #toggleKeys == 0 then toggleKeys = {Enum.KeyCode.RightShift} end
     local pressedKeys = {}
     local self = setmetatable({
-        tabs = {}, dockedTabs = {}, records = {}, connections = {}, notices = {}, active = nil, destroyed = false,
+        tabs = {}, dockedTabs = {}, records = {}, connections = {}, notices = {}, tabOffsets = {}, active = nil, destroyed = false,
         style = style, notificationSettings = notificationSettings, noticeMargin = margin, noticeSerial = 0, resultRows = {}, visibleResults = 0,
         windowPosition = settings.WindowPosition or UDim2.fromScale(0.5, 0.5),
         initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(840, 510),
@@ -1758,6 +1758,7 @@ function Window:SnapshotSettings()
         palette = self.paletteName, accent = packColor(self.style.theme.accent), surface = packColor(self.surfaceTint),
         pattern = self.patternName, glass = self.glassStrength, patternMotion = self.patternMotion ~= false,
         notification = self.notificationPosition, showTabBar = not self.navigationHidden, descriptions = self.descriptionsVisible,
+        activeTab = self.pendingTabName or (self.active and self.active.name), tabScroll = table.clone(self.tabOffsets),
     }}
 end
 
@@ -1838,6 +1839,7 @@ function Window:ApplySettings(profile)
     self.manualOrigin = configVector(ui.origin)
     self.launcherCenter = configVector(ui.launcher)
     self:SetSize(configVector(ui.size) or configVector(defaults.size))
+    self:RestoreNavigation(ui.activeTab, ui.tabScroll)
     self.syncSettingControls()
     for key, control in pairs(self.savedControls) do
         local ok, reason = pcall(control.Apply, self.loadedValues[key])
@@ -1890,9 +1892,13 @@ function Window:SetOpen(visible: boolean)
         local wasVisible = self.shell.Visible
         self.shell.Visible = true
         self:FitWindow()
+        if self.active then self:ScheduleTabScroll(self.active) end
         if not wasVisible or token == 1 then self.openScale.Scale = self.uiScale * (self.style.animations and 0.94 or 1) end
         animate(self.openScale, 0.26, {Scale = self.uiScale}, Enum.EasingStyle.Quart)
     else
+        if self.active and self.active.pendingScroll == nil then
+            self.active.pendingScroll = self.tabOffsets[self.active.name]
+        end
         self:ReleasePointer()
         if self.bindCapture then local callback=self.bindCapture; self.bindCapture=nil; callback(nil) end
         self:CloseModal(true)
@@ -2413,6 +2419,8 @@ function Window:Search()
                     record.section:SetCollapsed(false)
                     local function reveal()
                         if self.destroyed or self.active ~= record.tab or not record.row.Parent then return end
+                        record.tab.pendingScroll = nil
+                        record.tab.scrollTicket = (record.tab.scrollTicket or 0) + 1
                         local page = record.tab.page
                         local topOffset = (record.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / self.uiScale + page.CanvasPosition.Y - 12
                         animate(page, 0.26, {CanvasPosition = Vector2.new(0, math.clamp(topOffset, 0, math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)))})
@@ -2432,11 +2440,55 @@ function Window:Search()
     self:OpenList("Search controls", entries)
 end
 
-function Window:Select(tab)
+function Window:ScheduleTabScroll(tab)
+    if tab.pendingScroll == nil or self.active ~= tab or not self.isOpen then return end
+    tab.scrollTicket = (tab.scrollTicket or 0) + 1
+    local ticket = tab.scrollTicket
+    task.delay(0.12, function()
+        if self.destroyed or not self.isOpen or self.active ~= tab or tab.scrollTicket ~= ticket then return end
+        local page = tab.page
+        if tab.pendingScroll == nil or page.AbsoluteWindowSize.Y <= 0 then return end
+        if tab.pendingScroll > 0 and page.AbsoluteCanvasSize.Y <= page.AbsoluteWindowSize.Y then return end
+        page.CanvasPosition = Vector2.new(0, tab.pendingScroll)
+        tab.pendingScroll = nil
+        self.tabOffsets[tab.name] = math.max(0, page.CanvasPosition.Y)
+    end)
+end
+
+function Window:RestoreNavigation(activeName, offsets)
+    table.clear(self.tabOffsets)
+    if type(offsets) == "table" then
+        for name, position in pairs(offsets) do
+            if type(name) == "string" and configNumber(position) and position >= 0 then
+                self.tabOffsets[name] = position
+            end
+        end
+    end
+    self.pendingTabName = type(activeName) == "string" and activeName ~= "" and activeName or nil
+    self.restoredTabSelected = false
+    local target
+    for _, tab in ipairs(self.tabs) do
+        tab.pendingScroll = self.tabOffsets[tab.name] or 0
+        tab.scrollTicket = (tab.scrollTicket or 0) + 1
+        if tab.name == self.pendingTabName then target = tab end
+    end
+    if target then
+        self.pendingTabName = nil
+        self.restoredTabSelected = true
+        self:Select(target, true)
+    elseif self.active then
+        self:ScheduleTabScroll(self.active)
+    end
+end
+
+function Window:Select(tab, preserveRestore: boolean?)
     self:CloseDropdown()
     self:ReleasePointer()
     local palette = self.style.theme
     local changed = self.active ~= tab
+    local pending = self.pendingTabName
+    if not preserveRestore then self.pendingTabName = nil end
+    if changed and tab.pendingScroll == nil then tab.pendingScroll = self.tabOffsets[tab.name] end
     self.active = tab
     self.title.Text = tab.name
     for _, candidate in ipairs(self.tabs) do
@@ -2459,6 +2511,8 @@ function Window:Select(tab)
         animate(tab.grid, 0, {Position = UDim2.fromOffset(pageContentInset + (self.style.animations and 4 or 0), 0)})
         animate(tab.grid, 0.30, {Position = UDim2.fromOffset(pageContentInset, 0)}, Enum.EasingStyle.Quart)
     end
+    self:ScheduleTabScroll(tab)
+    if not preserveRestore and (changed or pending) then self:QueueSave() end
 end
 
 function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
@@ -2522,8 +2576,26 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
         stack(column, 12)
         tab.columnFrames[index] = column
     end
+    tab.pendingScroll = self.tabOffsets[name]
+    local page = tab.page
+    page:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function() self:ScheduleTabScroll(tab) end)
+    page:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() self:ScheduleTabScroll(tab) end)
+    page:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+        if self.active ~= tab or tab.pendingScroll ~= nil or not self.isOpen then return end
+        local position = page.CanvasPosition.Y
+        if position < 0 or position == (self.tabOffsets[name] or 0) then return end
+        self.tabOffsets[name] = position
+        self:QueueSave()
+    end)
     table.insert(self.tabs, tab)
-    self:Select((not self.active or (self.active.docked and not tab.docked)) and tab or self.active)
+    if name == self.pendingTabName then
+        self.pendingTabName = nil
+        self.restoredTabSelected = true
+        self:Select(tab, true)
+    else
+        local preferNew = not self.active or (not self.restoredTabSelected and self.active.docked and not tab.docked)
+        self:Select(preferNew and tab or self.active, true)
+    end
     self:Resize(true)
     return tab
 end
@@ -2849,12 +2921,24 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     local theme = owner.style.theme
     local style = owner.style
     local choices, allowed, selected = {}, {}, {}
-    for _, value in ipairs(values) do
-        if type(value) == "string" and not allowed[value] then
-            allowed[value] = true
-            table.insert(choices, value)
+    local function setChoices(nextValues)
+        local nextChoices, nextAllowed = {}, {}
+        for _, value in ipairs(nextValues) do
+            if type(value) == "string" and value ~= "" and not nextAllowed[value] then
+                nextAllowed[value] = true
+                table.insert(nextChoices, value)
+            end
         end
+        local changed = #choices ~= #nextChoices
+        if not changed then
+            for index, value in ipairs(nextChoices) do
+                if value ~= choices[index] then changed = true; break end
+            end
+        end
+        choices, allowed = nextChoices, nextAllowed
+        return changed
     end
+    setChoices(values)
     local function assign(value)
         table.clear(selected)
         if multiple then
@@ -2865,7 +2949,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             end
         elseif type(value) == "string" and allowed[value] then
             selected[value] = true
-        elseif choices[1] then
+        elseif choices[1] and not (options and options.AllowEmpty) then
             selected[choices[1]] = true
         end
     end
@@ -2944,8 +3028,15 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = style.textColors.Muted,
     })
     local clearButton, doneButton
-    local panelHeight = listTop + listHeight + gutter + (multiple and 38 or 0)
-    panel.Size = UDim2.new(1, -4, 0, panelHeight)
+    local panelHeight
+    local function resizeList()
+        listHeight = listHeightFor(math.min(maximumRows, #choices))
+        list.Size = UDim2.new(1, -2 * gutter, 0, listHeight)
+        footer.Position = UDim2.fromOffset(gutter, listTop + listHeight + 4)
+        panelHeight = listTop + listHeight + gutter + (multiple and 38 or 0)
+        panel.Size = UDim2.new(1, -4, 0, panelHeight)
+    end
+    resizeList()
     local items = {}
     local function descriptionHeight()
         if not description or not showDescription then return 0 end
@@ -3005,7 +3096,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
                 item.caption.TextColor3 = checked and theme.accent:Lerp(style.textColors.Primary, 0.28) or style.textColors.Muted
             end
         end
-        local copy = #listNames > 0 and table.concat(listNames, ", ") or "None selected"
+        local copy = #listNames > 0 and table.concat(listNames, ", ") or (options and options.Placeholder) or "None selected"
         if multiple and #listNames > 2 then copy = listNames[1] .. ", " .. listNames[2] .. " +" .. tostring(#listNames - 2) end
         summary.Text = copy
         summary.TextColor3 = #listNames > 0 and theme.accent:Lerp(style.textColors.Primary, 0.28) or style.textColors.Muted
@@ -3029,8 +3120,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             if changed then emit() end
         end
     end
-    for index, name in ipairs(choices) do
-        local value = name
+    local function addOption(index, value)
         local control = button(list, "", UDim2.new(1, -2 * listPadding, 0, optionHeight), function() selectValue(value) end)
         control.LayoutOrder = index
         styleButton(control, true)
@@ -3051,6 +3141,15 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         })
         items[value] = {button = control, box = box, border = border, mark = mark, caption = caption}
     end
+    local function updateOptions()
+        for value, item in pairs(items) do
+            if not allowed[value] then item.button:Destroy(); items[value] = nil end
+        end
+        for index, value in ipairs(choices) do
+            if items[value] then items[value].button.LayoutOrder = index else addOption(index, value) end
+        end
+    end
+    updateOptions()
     local function filter()
         local term = string.lower(searchBox.Text)
         local n = 0
@@ -3123,6 +3222,17 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         Get = snapshot,
         Set = function(value, silent)
             assign(value); refresh(); if not silent then emit() end
+        end,
+        SetOptions = function(nextValues, value)
+            if setChoices(nextValues) then
+                updateOptions()
+                resizeList()
+                filter()
+                fit(false)
+            end
+            if value == nil then value = snapshot() end
+            assign(value)
+            refresh()
         end,
         Reset = function() assign(original); refresh(); emit() end,
         Clear = function()
@@ -3694,8 +3804,10 @@ end
 
 local function addConfigControls(window, settingsTab)
     local store = window.settingsStore
-    local section = settingsTab:AddSection("Configurations")
-    local input = section:Input("Config name", "", function() end)
+    local saved = settingsTab:AddSection("Saved configurations")
+    local createSection = settingsTab:AddSection("Create configuration")
+    local autoloadSection = settingsTab:AddSection("Account autoload")
+    local input = createSection:Input("Config name", "", function() end)
     local selected, chooser
     local status
     local autoloadLabel
@@ -3713,7 +3825,7 @@ local function addConfigControls(window, settingsTab)
         if reset or (selected and not table.find(names, selected)) then
             selected = autoload and table.find(names, autoload) and autoload or nil
         end
-        chooser.Text = selected or "Select"
+        chooser.SetOptions(names, selected or "")
         return names
     end
     local function run(action)
@@ -3728,24 +3840,10 @@ local function addConfigControls(window, settingsTab)
             end
         end
     end
-    chooser = section:Button("Saved config", "Select", run(function()
-        local names = refresh()
-        if not names then return end
-        if #names == 0 then
-            report("Create a config to add it to the list.")
-            return
-        end
-        local entries = table.create(#names)
-        for index, name in ipairs(names) do
-            entries[index] = {title = name, glyph = "file", action = function()
-                window:CloseModal()
-                selected = name
-                chooser.Text = name
-                report("Selected " .. name .. ".")
-            end}
-        end
-        window:OpenList("Select a saved config", entries, true)
-    end))
+    chooser = saved:Dropdown("Saved config", {}, "", function(value)
+        selected = value ~= "" and value or nil
+        if selected then report("Selected " .. selected .. ".") end
+    end, {AllowEmpty = true, Placeholder = "Select a config"})
     local function createConfig(autoload: boolean)
         local name, reason = store.SaveConfig(window.settingsScope, input.GetDraft(), window:SnapshotSettings(), false)
         if not name then report(reason); return end
@@ -3760,9 +3858,9 @@ local function addConfigControls(window, settingsTab)
             report("Created " .. name .. ".")
         end
     end
-    section:Button("Create config", "Create", run(function() createConfig(false) end))
-    section:Button("Create as autoload", "Create & set", run(function() createConfig(true) end))
-    section:Button("Load selected config", "Load", run(function()
+    createSection:Button("Create config", "Create", run(function() createConfig(false) end))
+    createSection:Button("Create as autoload", "Create & set", run(function() createConfig(true) end))
+    saved:Button("Load selected config", "Load", run(function()
         if not selected then report("Select a config to load."); return end
         local profile, name = store.LoadConfig(window.settingsScope, selected)
         if not profile then refresh(); report("Could not load the selected config."); return end
@@ -3771,7 +3869,7 @@ local function addConfigControls(window, settingsTab)
         window:QueueSave()
         report("Loaded " .. (name or selected) .. ".")
     end))
-    section:Button("Overwrite selected config", "Overwrite", run(function()
+    saved:Button("Overwrite selected config", "Overwrite", run(function()
         if not selected then report("Select a config to overwrite."); return end
         local scope, target = window.settingsScope, selected
         window:OpenList("Overwrite " .. target .. "?", {
@@ -3785,23 +3883,23 @@ local function addConfigControls(window, settingsTab)
             end)},
         })
     end))
-    section:Button("Refresh list", "Refresh", run(function()
+    saved:Button("Refresh list", "Refresh", run(function()
         local names = refresh()
         if names then report(#names == 1 and "1 saved config." or tostring(#names) .. " saved configs.") end
     end))
-    section:Button("Autoload selected config", "Set", run(function()
+    autoloadSection:Button("Autoload selected config", "Set", run(function()
         if not selected then report("Select a config for autoload."); return end
         if not store.SetAutoload(window.settingsScope, selected) then report("Could not set autoload."); return end
         refresh()
         report("Autoload enabled for this account.")
     end))
-    section:Button("Clear account autoload", "Clear", run(function()
+    autoloadSection:Button("Clear account autoload", "Clear", run(function()
         if not store.SetAutoload(window.settingsScope, nil) then report("Could not clear autoload."); return end
         refresh()
         report("Autoload cleared for this account.")
     end))
-    autoloadLabel = section:Label("")
-    status = section:Label("Create or select a saved config.")
+    autoloadLabel = autoloadSection:Label("")
+    status = saved:Label("Create or select a saved config.")
     window.refreshConfigs = refresh
     refresh(true)
 end

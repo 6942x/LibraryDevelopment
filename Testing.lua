@@ -362,7 +362,7 @@ local function startMotion()
                 else
                     channel.elapsed += dt
                     local alpha = channel.style.animations == false and 1 or math.clamp(channel.elapsed / channel.duration, 0, 1)
-                    local eased = TweenService:GetValue(alpha, channel.easing, Enum.EasingDirection.Out)
+                    local eased = TweenService:GetValue(alpha, channel.easing, channel.direction)
                     local ok = pcall(function()
                         (target :: any)[key] = alpha >= 1 and channel.goal or interpolate(channel.from, channel.goal, eased)
                     end)
@@ -382,7 +382,7 @@ local function startMotion()
         for _, callback in ipairs(callbacks) do callback() end
     end)
 end
-local function animate(target: Instance, duration: number, properties: Properties, easing: Enum.EasingStyle?, finished: (() -> ())?)
+local function animate(target: Instance, duration: number, properties: Properties, easing: Enum.EasingStyle?, finished: (() -> ())?, direction: Enum.EasingDirection?)
     if not target.Parent then return end
     local style = styleFor(target)
     local channels = runningTweens[target]
@@ -405,7 +405,8 @@ local function animate(target: Instance, duration: number, properties: Propertie
             batch.remaining += 1
             channels[key] = {from = from, goal = goal, elapsed = 0,
                 duration = math.max(0.001, duration / (style.animationSpeed or 1)),
-                easing = easing or Enum.EasingStyle.Cubic, style = style, batch = batch}
+                easing = easing or Enum.EasingStyle.Cubic, direction = direction or Enum.EasingDirection.Out,
+                style = style, batch = batch}
         end
     end
     if batch.remaining == 0 then
@@ -572,6 +573,7 @@ type WindowOptions = {
     SettingsStorage: {Read: (string) -> string?, Write: (string, string) -> boolean?}?,
     ShowLauncher: boolean?,
     AutoHide: boolean?,
+    CompactText: boolean?,
 }
 
 type NotificationOptions = {
@@ -1120,7 +1122,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local margin = notificationSettings.Offset or Vector2.new(14, 14)
     local style = {
         theme = palette, textColors = textColors, font = settings.Font or Enum.Font.GothamMedium, fontChoice = "Default",
-        textScale = bounded(settings.TextScale, 1, 0.9, 1.2),
+        textScale = bounded(settings.TextScale, 0.95, 0.9, 1.2), compactText = settings.CompactText ~= false,
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
         animations = settings.Animations ~= false, iconImages = {},
         corners = setmetatable({}, {__mode = "k"}), accentBindings = {},
@@ -1131,10 +1133,10 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     if #toggleKeys == 0 then toggleKeys = {Enum.KeyCode.RightShift} end
     local pressedKeys = {}
     local self = setmetatable({
-        tabs = {}, dockedTabs = {}, records = {}, connections = {}, notices = {}, tabOffsets = {}, active = nil, destroyed = false,
+        tabs = {}, dockedTabs = {}, records = {}, connections = {}, notices = {}, tabOffsets = {}, textRows = {}, active = nil, destroyed = false,
         style = style, notificationSettings = notificationSettings, noticeMargin = margin, noticeSerial = 0, resultRows = {}, visibleResults = 0,
         windowPosition = settings.WindowPosition or UDim2.fromScale(0.5, 0.5),
-        initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(840, 510),
+        initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(800, 480),
         minSize = settings.MinSize or Vector2.new(390, 300),
         maxSize = settings.MaxSize or Vector2.new(1280, 900),
         resizable = settings.Resizable ~= false,
@@ -1155,9 +1157,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self.viewport = frame(self.gui, palette.background, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
     })
-    self.shell = frame(self.viewport, palette.background, {
+    self.windowFade = not self.mobile
+    self.shell = create(self.windowFade and "CanvasGroup" or "Frame", self.viewport, {
         Size = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = self.windowPosition, ClipsDescendants = true, Visible = false,
+        Position = self.windowPosition, BackgroundColor3 = palette.background, BorderSizePixel = 0,
+        ClipsDescendants = true, Visible = false,
     })
     round(self.shell, 16)
     surface(self.shell)
@@ -1166,7 +1170,10 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local top = frame(self.shell, palette.rail, {
         Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, ZIndex = 3,
     })
-    local sidebar = frame(self.shell, palette.rail, { Size = UDim2.new(0, 180, 1, 0) })
+    local navRegion = frame(self.shell, palette.rail, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+    })
+    local sidebar = frame(navRegion, palette.rail, { Size = UDim2.new(0, 180, 1, 0) })
     round(sidebar, 16)
     frame(sidebar, palette.rail, { Size = UDim2.new(0, 32, 1, 0), Position = UDim2.new(1, -32, 0, 0) })
     local mobileHeader = frame(self.shell, palette.rail, { Size = UDim2.new(1, 0, 0, 56), Visible = false })
@@ -1367,7 +1374,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self.noticeLayout = stack(self.notifications, bounded(notificationSettings.Gap, 8, 0, 24))
     self:SetNotificationPosition(notificationSettings.Position or "TopRight")
 
-    self.sideSearch = frame(self.shell, palette.rail, {
+    self.sideSearch = frame(navRegion, palette.rail, {
         Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(180, 51),
     })
     local searchButton = button(self.sideSearch, "", UDim2.fromOffset(158, 32), function() self:Search() end)
@@ -1382,7 +1389,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         TextColor3 = textColors.Muted, BackgroundColor3 = palette.rail, BackgroundTransparency = 0, Active = false,
     })
     round(shortcut, 4)
-    self.nav = create("ScrollingFrame", self.shell, {
+    self.nav = create("ScrollingFrame", navRegion, {
         BackgroundColor3 = palette.rail, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
         ScrollBarThickness = 2, Position = UDim2.fromOffset(4, 56), ClipsDescendants = true,
         ScrollBarImageColor3 = palette.line,
@@ -1392,11 +1399,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 4),
     })
     self.navLayout = stack(self.nav, 3)
-    self.dock = frame(self.shell, palette.rail, {
+    self.dock = frame(navRegion, palette.rail, {
         Size = UDim2.fromOffset(160, 38), Position = UDim2.new(0, 10, 1, -48), Visible = false,
     })
     stack(self.dock, 4)
-    self.navDivider = frame(self.shell, palette.line, {
+    self.navDivider = frame(navRegion, palette.line, {
         Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(179, 0),
     })
     self.body = frame(self.shell, palette.background, { BackgroundTransparency = 1 })
@@ -1482,22 +1489,31 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         if enter and self.modal.Visible and self.firstResult then self.firstResult() end
     end)
 
-    function self:Resize(force: boolean?)
+    self.closeShield = create("TextButton", self.shell, {
+        Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        AutoButtonColor = false, Selectable = false, Modal = true, ZIndex = 40, Visible = false,
+    })
+
+    function self:Resize(force: boolean?, moveNavigation: boolean?)
         local width = self.shell.Size.X.Offset
         self:HideTooltip()
         local compact = self.mobile or width < 650
         local narrow = width < 460
         local navigationHidden = self.navigationHidden
-        local stacked = self.mobile or width - ((compact or navigationHidden) and 0 or 180) < 650
+        local stacked = self.mobile or width - ((compact or navigationHidden) and 0 or 180) < 620
         if self.compact == compact and self.narrow == narrow and self.stacked == stacked and not force then return end
+        local previousStacked = self.stacked
+        local slide = moveNavigation and self.isOpen and self.style.animations and self.compact == compact
         self.compact, self.narrow, self.stacked = compact, narrow, stacked
+        self.navigationToken = (self.navigationToken or 0) + 1
+        local token = self.navigationToken
         self:CloseDropdown()
         findButton.Visible = compact or navigationHidden
         findCaption.Visible = not narrow
         findButton.Size = UDim2.fromOffset(narrow and 36 or 92, 36)
         findButton.Position = UDim2.new(1, narrow and -172 or -228, 0, 10)
         dragHandle.Size = UDim2.new(1, (compact or navigationHidden) and (narrow and -180 or -236) or -134, 1, 0)
-        sidebar.Visible = not compact and not navigationHidden
+        sidebar.Visible = not compact
         mobileHeader.Visible = compact or navigationHidden
         brandTitle.Size = compact and UDim2.new(1, -brandInset - (narrow and 182 or 238), 0, settings.Subtitle and 24 or 56)
             or UDim2.fromOffset(168 - brandInset, settings.Subtitle and 24 or 56)
@@ -1507,27 +1523,34 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local dockHeight = #self.dockedTabs * 36 + math.max(0, #self.dockedTabs - 1) * 4
         self.dock.Size = UDim2.fromOffset(160, dockHeight)
         self.dock.Position = UDim2.new(0, 10, 1, -dockHeight - 12)
-        self.dock.Visible = not compact and not navigationHidden and dockHeight > 0
-        self.sideSearch.Visible = not compact and not navigationHidden
-        self.nav.Visible = not navigationHidden
+        self.dock.Visible = not compact and dockHeight > 0
+        self.sideSearch.Visible = not compact
+        self.nav.ScrollingEnabled = not navigationHidden
         self.nav.Position = UDim2.fromOffset(4, compact and 56 or 107)
         self.nav.Size = compact and UDim2.new(1, -8, 0, 53)
             or UDim2.new(0, 172, 1, -115 - (dockHeight > 0 and dockHeight + 20 or 0))
         self.navLayout.FillDirection = compact and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         self.nav.ScrollingDirection = compact and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y
         self.nav.AutomaticCanvasSize = compact and Enum.AutomaticSize.X or Enum.AutomaticSize.Y
-        self.navDivider.Visible = not navigationHidden
         self.navDivider.Size = compact and UDim2.new(1, 0, 0, 1) or UDim2.new(0, 1, 1, 0)
         self.navDivider.Position = compact and UDim2.fromOffset(0, 111) or UDim2.fromOffset(179, 0)
         local left = (compact or navigationHidden) and 0 or 180
         local topInset = navigationHidden and 56 or compact and 112 or 0
-        self.body.Position = UDim2.fromOffset(left, topInset)
-        self.body.Size = UDim2.new(1, -left, 1, -topInset)
+        local regionPosition = UDim2.fromOffset(navigationHidden and not compact and -180 or 0, navigationHidden and compact and -56 or 0)
+        local duration = slide and 0.25 or 0
+        local layoutStacked = stacked
+        if slide then layoutStacked = previousStacked end
+        local transitionDirection = Enum.EasingDirection.InOut
+        navRegion.Visible = not navigationHidden or slide == true
+        animate(self.body, duration, {
+            Position = UDim2.fromOffset(left, topInset), Size = UDim2.new(1, -left, 1, -topInset),
+        }, Enum.EasingStyle.Cubic, nil, transitionDirection)
+        if not slide then animate(navRegion, 0, {Position = regionPosition}) end
         for _, tab in ipairs(self.tabs) do
             local parent = not compact and tab.docked and self.dock or self.nav
             if tab.button.Parent ~= parent then tab.button.Parent = parent end
             tab.button.Size = compact and UDim2.fromOffset(118, 40) or UDim2.new(1, 0, 0, 36)
-            local singleColumn = stacked or tab.preferredColumns == 1
+            local singleColumn = layoutStacked or tab.preferredColumns == 1
             if tab.compact ~= singleColumn then
                 tab.compact = singleColumn
                 tab.columns.Visible = not singleColumn
@@ -1536,11 +1559,18 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
                 end
             end
         end
+        if slide then
+            animate(navRegion, duration, {Position = regionPosition}, Enum.EasingStyle.Cubic, function()
+                if self.destroyed or self.navigationToken ~= token then return end
+                if stacked ~= previousStacked then self:Resize(true) else navRegion.Visible = not navigationHidden end
+            end, transitionDirection)
+        end
     end
 
     self.shell:GetPropertyChangedSignal("Size"):Connect(function() self:Resize() end)
     self.viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:FitWindow() end)
     table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
+        if self.closing then return end
         local key = input.KeyCode
         if self.bindCapture then
             if input.UserInputType == Enum.UserInputType.Keyboard and key ~= Enum.KeyCode.Unknown then
@@ -1621,6 +1651,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         if style.wheelImage then style.wheelImage:Destroy() end
         table.clear(style.corners)
         table.clear(style.accentBindings)
+        table.clear(self.textRows)
     end)
     self:FitWindow()
     self:Resize()
@@ -1690,7 +1721,7 @@ function Window:SetTabBarVisible(visible: boolean)
     self:QueueSave()
     if self.navigationToggle then self.navigationToggle.Set(visible, true) end
     tintIcon(self.navigationIcon, self.navigationHidden and self.style.theme.accent or self.style.textColors.Muted)
-    self:Resize(true)
+    self:Resize(true, true)
 end
 
 function Window:SetDescriptionsVisible(visible: boolean)
@@ -1753,7 +1784,7 @@ function Window:SnapshotSettings()
     return {version = 1, values = values, ui = {
         size = packVector(self.preferredSize), origin = packVector(self.manualOrigin), launcher = packVector(self.launcherCenter),
         scale = self.uiScale, showLauncher = self.launcherEnabled, toggleKeys = keys,
-        autoHide = self.autoHide, font = self.style.fontChoice,
+        autoHide = self.autoHide, font = self.style.fontChoice, compactText = self.style.compactText,
         animations = self.style.animations, speed = self.style.animationSpeed, radius = self.style.cornerRadius,
         palette = self.paletteName, accent = packColor(self.style.theme.accent), surface = packColor(self.surfaceTint),
         pattern = self.patternName, glass = self.glassStrength, patternMotion = self.patternMotion ~= false,
@@ -1768,6 +1799,10 @@ function Window:FlushSettings()
     local saved = self.settingsStore.Save(self.settingsScope, self:SnapshotSettings())
     self.settingsDirty = not saved
     if self.settingsStatus then self.settingsStatus.Text = saved and "Changes saved automatically." or "Could not write settings to storage." end
+    if not saved and not self.saveFailure and self.isOpen and not self.closing then
+        self:Notify({Kind = "Error", Title = "Autosave failed", Text = "Could not write settings to storage."})
+    end
+    self.saveFailure = not saved
     return saved
 end
 
@@ -1804,6 +1839,7 @@ function Window:ApplySettings(profile)
     self:SetCornerRadius(number("radius"))
     self:SetLauncherVisible(bool("showLauncher"))
     self:SetAutoHide(bool("autoHide"))
+    self:SetCompactText(bool("compactText"))
     if not self:SetFont(ui.font) then self:SetFont(defaults.font) end
     self:SetTabBarVisible(bool("showTabBar"))
     self:SetDescriptionsVisible(bool("descriptions"))
@@ -1858,6 +1894,7 @@ function Window:SetSettingsScope(scope: string)
     if not self:FlushSettings() or not self.settingsStore.SaveScope(scope) then
         self.scopeSelector.Set(self.settingsScope, true)
         self.settingsStatus.Text = "Could not change where settings are saved."
+        if not self.saveFailure then self:Notify({Kind = "Error", Title = "Save scope", Text = self.settingsStatus.Text}) end
         return
     end
     self.settingsScope = scope
@@ -1869,6 +1906,7 @@ function Window:SetSettingsScope(scope: string)
         self:QueueSave()
     end
     if self.refreshConfigs then self.refreshConfigs(true) end
+    self:Notify({Kind = "Info", Title = "Save scope", Text = "Now saving " .. string.lower(scope) .. "."})
 end
 
 function Window:RequestClose()
@@ -1878,41 +1916,80 @@ function Window:RequestClose()
     })
 end
 
-function Window:Destroy()
-    if not self.destroyed then self.gui:Destroy() end
+function Window:AnimatePresentation(visible: boolean, finished: (() -> ())?)
+    local duration = visible and 0.29 or 0.24
+    local direction = visible and Enum.EasingDirection.Out or Enum.EasingDirection.InOut
+    local targetScale = self.uiScale * (visible and 1 or self.windowFade and 0.92 or 0.10)
+    if self.windowFade then
+        animate(self.openScale, duration, {Scale = targetScale}, Enum.EasingStyle.Cubic, nil, direction)
+        animate(self.shell, duration, {GroupTransparency = visible and 0 or 1}, Enum.EasingStyle.Sine, finished, direction)
+    else
+        animate(self.openScale, duration, {Scale = targetScale}, Enum.EasingStyle.Cubic, finished, direction)
+    end
+end
+
+function Window:Destroy(immediate: boolean?)
+    if self.destroyed then return end
+    if immediate or not self.shell.Visible or not self.style.animations then
+        self.gui:Destroy()
+        return
+    end
+    if self.closing then return end
+    self.closing = true
+    self.isOpen = false
+    self.openToken = (self.openToken or 0) + 1
+    self:ReleasePointer()
+    self:HideTooltip()
+    self.closeShield.Visible = true
+    self.launcher.Visible = false
+    self:AnimatePresentation(false, function()
+        if not self.destroyed then self.gui:Destroy() end
+    end)
 end
 
 function Window:SetOpen(visible: boolean)
-    if self.destroyed or self.isOpen == visible then return end
+    if self.destroyed or self.closing or self.isOpen == visible then return end
     self.isOpen = visible
     self.openToken = (self.openToken or 0) + 1
     local token = self.openToken
     if visible then
         self.launcher.Visible = false
+        self.closeShield.Visible = false
         local wasVisible = self.shell.Visible
+        if not wasVisible then
+            self.openScale.Scale = self.uiScale * (self.style.animations and 0.92 or 1)
+            if self.windowFade then self.shell.GroupTransparency = self.style.animations and 1 or 0 end
+        end
         self.shell.Visible = true
         self:FitWindow()
         if self.active then self:ScheduleTabScroll(self.active) end
-        if not wasVisible or token == 1 then self.openScale.Scale = self.uiScale * (self.style.animations and 0.94 or 1) end
-        animate(self.openScale, 0.26, {Scale = self.uiScale}, Enum.EasingStyle.Quart)
+        self:AnimatePresentation(true)
     else
         if self.active and self.active.pendingScroll == nil then
             self.active.pendingScroll = self.tabOffsets[self.active.name]
         end
         self:ReleasePointer()
-        if self.bindCapture then local callback=self.bindCapture; self.bindCapture=nil; callback(nil) end
-        self:CloseModal(true)
-        self.launcher.Visible = self.launcherEnabled
-        animate(self.openScale, 0.18, {Scale = self.uiScale * 0.94}, Enum.EasingStyle.Quad, function()
-            if not self.destroyed and self.openToken == token then self.shell.Visible = false end
-        end)
+        if self.bindCapture then local callback = self.bindCapture; self.bindCapture = nil; callback(nil) end
+        self:CloseModal()
+        local function finish()
+            if self.destroyed or self.openToken ~= token then return end
+            self.shell.Visible = false
+            self.closeShield.Visible = false
+            self.launcher.Visible = self.launcherEnabled
+        end
+        if self.shell.Visible then
+            self.closeShield.Visible = true
+            self:AnimatePresentation(false, finish)
+        else
+            finish()
+        end
     end
 end
 
 function Window:SetLauncherVisible(enabled: boolean)
     self.launcherEnabled = enabled == true
     if self.launcherToggle then self.launcherToggle.Set(self.launcherEnabled, true) end
-    self.launcher.Visible = self.launcherEnabled and self.isOpen == false
+    self.launcher.Visible = self.launcherEnabled and self.isOpen == false and not self.shell.Visible and not self.closing
     self:QueueSave()
 end
 
@@ -1920,6 +1997,14 @@ function Window:SetAutoHide(enabled: boolean)
     if self.destroyed then return end
     self.autoHide = enabled == true
     if self.autoHideToggle then self.autoHideToggle.Set(self.autoHide, true) end
+    self:QueueSave()
+end
+
+function Window:SetCompactText(enabled: boolean)
+    if self.destroyed or self.style.compactText == enabled then return end
+    self.style.compactText = enabled
+    for _, fit in pairs(self.textRows) do fit() end
+    if self.compactTextToggle then self.compactTextToggle.Set(enabled, true) end
     self:QueueSave()
 end
 
@@ -2601,12 +2686,12 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
 end
 
 local cardInset = 10
-local cardPadding = 10
+local cardPadding = 8
 local cardGap = 3
 local controlInset = 4
-local controlRowHeight = 44
-local sliderHeaderHeight = 28
-local sliderRowHeight = 58
+local controlRowHeight = 40
+local sliderHeaderHeight = 26
+local sliderRowHeight = 54
 local function centerControl(control: GuiObject, headerHeight: number?)
     control.AnchorPoint = Vector2.new(1, 0.5)
     control.Position = UDim2.new(1, -controlInset, 0, (headerHeight or controlRowHeight) / 2)
@@ -2795,8 +2880,9 @@ end
 function Section:Label(value: string, options: LabelOptions?)
     local settings = options or {}
     local row, label = self:Row(value, 0)
-    self.tab.owner.records[#self.tab.owner.records].searchable = false
-    local style = self.tab.owner.style
+    local owner = self.tab.owner
+    owner.records[#owner.records].searchable = false
+    local style = owner.style
     label.TextColor3 = settings.Color or (settings.Accent and style.theme.accent or style.textColors.Muted)
     if settings.Accent and not settings.Color then
         bindAccent(style, label, function(object, color) object.TextColor3 = color end)
@@ -2805,14 +2891,19 @@ function Section:Label(value: string, options: LabelOptions?)
     label.AutomaticSize = Enum.AutomaticSize.None
     row.AutomaticSize = Enum.AutomaticSize.None
     label.TextYAlignment = Enum.TextYAlignment.Top
-    label.Position = UDim2.fromOffset(0, 8)
     local function fitLabel()
         local copy = label.RichText and label.Text:gsub("<[^>]+>", "") or label.Text
-        local bounds = TextService:GetTextSize(copy, label.TextSize, label.Font, Vector2.new(row.AbsoluteSize.X > 0 and row.AbsoluteSize.X / math.max(0.01, self.tab.owner.openScale.Scale) or 300, 10000))
-        local h = math.max(label.TextSize + 4, bounds.Y + 4)
-        label.Size = UDim2.new(1, 0, 0, h)
-        row.Size = UDim2.new(1, 0, 0, h + 18)
+        local width = row.AbsoluteSize.X > 0 and row.AbsoluteSize.X / math.max(0.01, owner.openScale.Scale) or 300
+        local bounds = TextService:GetTextSize(copy, label.TextSize, label.Font, Vector2.new(width, 10000))
+        local padding = style.compactText and 3 or 8
+        local clearance = style.compactText and 1 or 4
+        local height = math.ceil(math.max(label.TextSize, bounds.Y)) + clearance
+        label.Position = UDim2.fromOffset(0, padding)
+        label.Size = UDim2.new(1, 0, 0, height)
+        row.Size = UDim2.new(1, 0, 0, height + 2 * padding)
     end
+    owner.textRows[label] = fitLabel
+    label.Destroying:Once(function() owner.textRows[label] = nil end)
     label:GetPropertyChangedSignal("Text"):Connect(fitLabel)
     label:GetPropertyChangedSignal("Font"):Connect(fitLabel)
     row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitLabel)
@@ -2881,7 +2972,7 @@ end
 
 function Section:Button(title: string, caption: string, action: Action, options: ControlOptions?)
     local row = self:Row(title, 116, options)
-    local element = button(row, caption, UDim2.fromOffset(110, 30), action)
+    local element = button(row, caption, UDim2.fromOffset(110, 28), action)
     centerControl(element)
     styleButton(element, false, options and options.Variant)
     return element
@@ -2890,7 +2981,7 @@ end
 function Section:Input(title: string, initial: string, onChanged: (string) -> (), options: ControlOptions?)
     local row = self:Row(title, 146, options)
     local owner = self.tab.owner
-    local control = field(row, title, UDim2.fromOffset(140, 30))
+    local control = field(row, title, UDim2.fromOffset(140, 28))
     centerControl(control)
     control.Text = initial
     local value = initial
@@ -2968,7 +3059,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     unusedLabel.AutomaticSize = Enum.AutomaticSize.None
     row.AutomaticSize = Enum.AutomaticSize.None
     row.ClipsDescendants = true
-    local headerHeight, optionHeight, optionGap, maximumRows = 46, 30, 2, 6
+    local headerHeight, optionHeight, optionGap, maximumRows = 44, 28, 2, 6
     local pitch = optionHeight + optionGap
     local gutter, listTop, listPadding = 8, 46, 2
     local function listHeightFor(count: number): number
@@ -3587,7 +3678,7 @@ function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3)
             onChanged(color)
         end
     end
-    local target = button(row, "", UDim2.fromOffset(40, 40), function()
+    local target = button(row, "", UDim2.fromOffset(36, 36), function()
         owner:CloseModal(true)
         owner.panel.Visible = false
         if not owner.showColorPicker then owner.showColorPicker = makeColorPicker(owner) end
@@ -3598,7 +3689,7 @@ function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3)
     centerControl(target)
     styleButton(target, true)
     swatch = frame(target, color, {
-        Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(9, 9),
+        Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(7, 7),
     })
     circle(swatch)
     swatch:SetAttribute("CustomColor", true)
@@ -3615,7 +3706,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     local theme = owner.style.theme
     local page = self.tab.page
     local row, label = self:Row(title, 0)
-    local height, gap = 44, 6
+    local height, gap = 38, 5
     local pitch = height + gap
     local listHeight = #initial * pitch - gap
     local rankWidth = math.max(26, 10 + math.max(2, #tostring(#initial)) * 8)
@@ -3677,7 +3768,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
         bindAccent(owner.style, grip, highlightGrip)
         local rank = text(card, "TextLabel", "", 12, {
             AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0),
-            Size = UDim2.fromOffset(rankWidth, 23), BackgroundColor3 = theme.accentSurface, BackgroundTransparency = 0,
+            Size = UDim2.fromOffset(rankWidth, 21), BackgroundColor3 = theme.accentSurface, BackgroundTransparency = 0,
             TextColor3 = theme.accent:Lerp(owner.style.textColors.Primary, 0.24), Font = Enum.Font.GothamBold,
         })
         round(rank, 6)
@@ -3811,15 +3902,17 @@ local function addConfigControls(window, settingsTab)
     local selected, chooser
     local status
     local autoloadLabel
-    local function report(copy)
+    local function report(copy, kind, title)
+        if window.destroyed then return end
         status.Text = copy
+        if kind then window:Notify({Kind = kind, Title = title or "Configurations", Text = copy}) end
     end
-    local function refresh(reset: boolean?)
+    local function refresh(reset: boolean?, announceFailure: boolean?)
         local names = store.ListConfigs(window.settingsScope)
         local autoload = store.GetAutoload(window.settingsScope)
         autoloadLabel.Text = autoload and "Autoload: " .. autoload or "Autoload: None"
         if not names then
-            report("Could not read the config list.")
+            report("Could not read the config list.", announceFailure and "Error" or nil)
             return nil
         end
         if reset or (selected and not table.find(names, selected)) then
@@ -3835,7 +3928,7 @@ local function addConfigControls(window, settingsTab)
             local ok, reason = pcall(action)
             window.configBusy = false
             if not ok and not window.destroyed then
-                report("Could not complete the config action.")
+                report("Could not complete the config action.", "Error")
                 warn("[Graphite] Config action failed: " .. tostring(reason))
             end
         end
@@ -3846,31 +3939,31 @@ local function addConfigControls(window, settingsTab)
     end, {AllowEmpty = true, Placeholder = "Select a config"})
     local function createConfig(autoload: boolean)
         local name, reason = store.SaveConfig(window.settingsScope, input.GetDraft(), window:SnapshotSettings(), false)
-        if not name then report(reason); return end
+        if not name then report(reason, "Warning", "Create config"); return end
         selected = name
         local assigned = autoload and store.SetAutoload(window.settingsScope, name)
         refresh()
         if assigned then
-            report("Created " .. name .. " and enabled autoload.")
+            report("Created " .. name .. " and enabled autoload.", "Success", "Config created")
         elseif autoload then
-            report("Created " .. name .. ". Could not set autoload.")
+            report("Created " .. name .. ". Could not set autoload.", "Warning", "Config created")
         else
-            report("Created " .. name .. ".")
+            report("Created " .. name .. ".", "Success", "Config created")
         end
     end
     createSection:Button("Create config", "Create", run(function() createConfig(false) end))
     createSection:Button("Create as autoload", "Create & set", run(function() createConfig(true) end))
     saved:Button("Load selected config", "Load", run(function()
-        if not selected then report("Select a config to load."); return end
+        if not selected then report("Select a config to load.", "Warning"); return end
         local profile, name = store.LoadConfig(window.settingsScope, selected)
-        if not profile then refresh(); report("Could not load the selected config."); return end
+        if not profile then refresh(); report("Could not load the selected config.", "Error"); return end
         window:CloseModal(true)
         window:ApplySettings(profile)
         window:QueueSave()
-        report("Loaded " .. (name or selected) .. ".")
+        report("Loaded " .. (name or selected) .. ".", "Success", "Config loaded")
     end))
     saved:Button("Overwrite selected config", "Overwrite", run(function()
-        if not selected then report("Select a config to overwrite."); return end
+        if not selected then report("Select a config to overwrite.", "Warning"); return end
         local scope, target = window.settingsScope, selected
         window:OpenList("Overwrite " .. target .. "?", {
             {title = "Keep existing config", action = function() window:CloseModal() end},
@@ -3878,25 +3971,28 @@ local function addConfigControls(window, settingsTab)
                 window:CloseModal()
                 if window.settingsScope ~= scope then return end
                 local name, reason = store.SaveConfig(scope, target, window:SnapshotSettings(), true)
-                if not name then refresh(); report(reason); return end
-                report("Updated " .. name .. ".")
+                if not name then refresh(); report(reason, "Error", "Overwrite config"); return end
+                report("Updated " .. name .. ".", "Success", "Config overwritten")
             end)},
         })
     end))
     saved:Button("Refresh list", "Refresh", run(function()
-        local names = refresh()
-        if names then report(#names == 1 and "1 saved config." or tostring(#names) .. " saved configs.") end
+        local names = refresh(false, true)
+        if names then
+            report(#names == 1 and "1 saved config." or tostring(#names) .. " saved configs.", "Info", "List refreshed")
+        end
     end))
     autoloadSection:Button("Autoload selected config", "Set", run(function()
-        if not selected then report("Select a config for autoload."); return end
-        if not store.SetAutoload(window.settingsScope, selected) then report("Could not set autoload."); return end
+        local name = selected
+        if not name then report("Select a config for autoload.", "Warning"); return end
+        if not store.SetAutoload(window.settingsScope, name) then report("Could not set autoload.", "Error"); return end
         refresh()
-        report("Autoload enabled for this account.")
+        report(name .. " will load for this account next time.", "Success", "Autoload enabled")
     end))
     autoloadSection:Button("Clear account autoload", "Clear", run(function()
-        if not store.SetAutoload(window.settingsScope, nil) then report("Could not clear autoload."); return end
+        if not store.SetAutoload(window.settingsScope, nil) then report("Could not clear autoload.", "Error"); return end
         refresh()
-        report("Autoload cleared for this account.")
+        report("Autoload cleared for this account.", "Info", "Autoload cleared")
     end))
     autoloadLabel = autoloadSection:Label("")
     status = saved:Label("Create or select a saved config.")
@@ -3967,6 +4063,9 @@ function Library:CreateWindow(options: WindowOptions?)
         "TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight",
     }, window.notificationPosition, function(value) window:SetNotificationPosition(value) end)
     local colors = settingsTab:AddSection("Appearance")
+    window.compactTextToggle = colors:Toggle("Compact text", window.style.compactText, function(value)
+        window:SetCompactText(value)
+    end, {Description = "Reduces the space around short text and keeps wrapped text readable."})
     window.fontSelector = colors:Dropdown("Font", uiFontNames, window.style.fontChoice, function(value)
         window:SetFont(value)
     end, {Description = "Changes the typeface across the interface."})
@@ -3979,6 +4078,7 @@ function Library:CreateWindow(options: WindowOptions?)
     window.settingsStore = makeSettingsStore(settings, Players.LocalPlayer)
     window.savedControls, window.loadedValues = {}, {}
     local storage = settingsTab:AddSection("Saving", {Collapsible = false})
+    local startupNotice
     if window.settingsStore then
         window.settingsScope = window.settingsStore.Scope
         window.settingsBaseTheme = table.clone(window.style.theme)
@@ -4007,11 +4107,13 @@ function Library:CreateWindow(options: WindowOptions?)
         if profile then
             window:ApplySettings(profile)
             window.settingsStatus.Text = "Autoloaded " .. autoload .. "."
+            startupNotice = {Kind = "Success", Title = "Autoload", Text = window.settingsStatus.Text}
         else
             profile = window.settingsStore.Load(window.settingsScope)
             if profile then window:ApplySettings(profile) else window:QueueSave() end
             if autoload then
                 window.settingsStatus.Text = "Autoload unavailable. Using regular settings."
+                startupNotice = {Kind = "Warning", Title = "Autoload", Text = window.settingsStatus.Text}
             elseif profile then
                 window.settingsStatus.Text = "Saved settings loaded."
             end
@@ -4020,6 +4122,7 @@ function Library:CreateWindow(options: WindowOptions?)
         storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")
     end
     window:SetOpen(settings.OpenOnLoad ~= false and not window.autoHide)
+    if window.isOpen and startupNotice then window:Notify(startupNotice) end
     return window
 end
 

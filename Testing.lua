@@ -371,7 +371,7 @@ local function animate(target: Instance, duration: number, properties: Propertie
             batch.remaining += 1
             channels[key] = {from = from, goal = goal, elapsed = 0,
                 duration = math.max(0.001, duration / (style.animationSpeed or 1)),
-                easing = easing or Enum.EasingStyle.Quart, style = style, batch = batch}
+                easing = easing or Enum.EasingStyle.Cubic, style = style, batch = batch}
         end
     end
     if batch.remaining == 0 then
@@ -584,8 +584,10 @@ local themePresets = {
 themePresets["Neon Rain"] = palette(0x080D17, 0x0B1220, 0x152034, 0x1C2C43, 0x39526F, 0x5CBFFF, "Neon Rain")
 themePresets["Neo Tokyo"] = palette(0x080A15, 0x101023, 0x1A1B32, 0x252640, 0x4C4670, 0xFF86C8, "Neo Tokyo")
 themePresets["Matrix"] = palette(0x080F0B, 0x08130C, 0x112419, 0x1A3022, 0x345744, 0x55E88A, "Matrix")
+themePresets["Starfield"] = palette(0x111B32, 0x10192D, 0x1C2A48, 0x2A3A5E, 0x506791, 0xA7C8FF, "Starfield")
+themePresets["Aurora"] = palette(0x102523, 0x10201F, 0x183630, 0x24483F, 0x436E66, 0x7EF4C8, "Aurora")
 local patternNames = {"Solid", "Grid", "Neon Rain", "Neo Tokyo", "Matrix", "Starfield", "Aurora", "Dot Grid", "Carbon"}
-local themeNames = {"Graphite", "Obsidian", "Midnight", "Amethyst", "Neon Rain", "Neo Tokyo", "Matrix"}
+local themeNames = {"Graphite", "Obsidian", "Midnight", "Amethyst", "Neon Rain", "Neo Tokyo", "Matrix", "Starfield", "Aurora"}
 
 local function setPalette(owner, colors)
     local theme = owner.style.theme
@@ -627,7 +629,10 @@ local function patternText(parent, value, properties)
 end
 local function stopPattern(owner)
     if owner.patternConnection then owner.patternConnection:Disconnect(); owner.patternConnection = nil end
-    if owner.patternResize then owner.patternResize:Disconnect(); owner.patternResize = nil end
+    if owner.patternResize then
+        for _, connection in ipairs(owner.patternResize) do connection:Disconnect() end
+        owner.patternResize = nil
+    end
     if owner.patternContent then owner.patternContent:Destroy(); owner.patternContent = nil end
 end
 local function installPattern(owner, name)
@@ -642,8 +647,9 @@ local function installPattern(owner, name)
     local lastWidth, lastHeight = -1, -1
     local function rebuild()
         if owner.destroyed or not root.Parent then return end
-        local scale = math.max(0.01,owner.openScale.Scale)
-        local width, height = math.ceil(root.AbsoluteSize.X / scale), math.ceil(root.AbsoluteSize.Y / scale)
+        local shellSize, bodySize = owner.shell.Size, owner.body.Size
+        local width = shellSize.X.Offset + bodySize.X.Offset
+        local height = shellSize.Y.Offset + bodySize.Y.Offset
         if width < 1 or height < 1 then return end
         if math.abs(width-lastWidth)<3 and math.abs(height-lastHeight)<3 then return end
         lastWidth,lastHeight=width,height
@@ -678,16 +684,24 @@ local function installPattern(owner, name)
             end
             for x=0,width,32 do patternPart(content,rgb(0x111319),{Position=UDim2.fromOffset(x,0),Size=UDim2.new(0,2,1,0),BackgroundTransparency=0.28}) end
         elseif name == "Starfield" then
-            local stars={}
-            local rng=Random.new(87)
-            for i=1,math.clamp(math.floor(width*height/4300),25,160) do
-                local size=rng:NextInteger(1,3)
-                local star=patternPart(content,rgb(i%4==0 and 0x9CC7FF or 0xE1E9FF),{Size=UDim2.fromOffset(size,size),Position=UDim2.fromOffset(rng:NextInteger(0,width),rng:NextInteger(0,height)),BackgroundTransparency=0.48})
-                create("UICorner",star,{CornerRadius=UDim.new(1,0)})
-                table.insert(stars,{part=star,phase=rng:NextNumber(0,6.28),speed=rng:NextNumber(0.5,1.5)})
+            local stars = {}
+            local rng = Random.new(87)
+            for i = 1, 88 do
+                local size = i % 12 == 0 and 4 or rng:NextInteger(1, 3)
+                local tint = i % 4 == 0 and 0x89C6FF or i % 7 == 0 and 0xDDABFF or 0xF0F4FF
+                local star = patternPart(content, rgb(tint), {Size = UDim2.fromOffset(size, size)})
+                create("UICorner", star, {CornerRadius = UDim.new(1, 0)})
+                stars[i] = {
+                    part = star, x = rng:NextNumber(), y = rng:NextNumber(),
+                    phase = rng:NextNumber(0, 2 * math.pi), speed = rng:NextNumber(0.6, 1.85), size = size,
+                }
             end
-            update=function(t)
-                for _,star in ipairs(stars) do star.part.BackgroundTransparency=0.48+0.30*math.sin(t*star.speed+star.phase) end
+            update = function(t)
+                for _, star in ipairs(stars) do
+                    local speed = star.size * 0.0018
+                    star.part.Position = UDim2.fromScale((star.x + t * speed) % 1, (star.y + t * speed * 0.48) % 1)
+                    star.part.BackgroundTransparency = 0.34 + 0.28 * math.sin(t * star.speed + star.phase)
+                end
             end
         elseif name == "Aurora" then
             local bands={}
@@ -765,27 +779,27 @@ local function installPattern(owner, name)
             end
         end
         -- A restrained overlay keeps the controls readable over every background.
-        patternPart(content, Color3.new(0,0,0), {Size=UDim2.fromScale(1,1),BackgroundTransparency=name=="Grid" and 0.9 or 0.72, ZIndex=2, Active=false})
+        patternPart(content, Color3.new(0,0,0), {Size=UDim2.fromScale(1,1),BackgroundTransparency=name == "Grid" and 0.90 or name == "Starfield" and 0.91 or 0.81, ZIndex=2, Active=false})
         if update then update(time) end
     end
     rebuild()
-    local pending=false
-    owner.patternResize = root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    local pending = false
+    local resizeConnections = {}
+    owner.patternResize = resizeConnections
+    local function queueRebuild()
         if pending then return end
-        pending=true
-        task.delay(0.12,function()
-            pending=false
-            if not owner.destroyed and owner.patternName==name then rebuild() end
+        pending = true
+        task.delay(0.08, function()
+            pending = false
+            if not owner.destroyed and owner.patternResize == resizeConnections then rebuild() end
         end)
-    end)
+    end
+    resizeConnections[1] = owner.shell:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
+    resizeConnections[2] = owner.body:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
     if name ~= "Grid" and name ~= "Dot Grid" and name ~= "Carbon" then
-        local accumulated=0
-        owner.patternConnection=RunService.Heartbeat:Connect(function(dt)
-            if owner.destroyed or not owner.isOpen or not owner.style.animations or owner.patternMotion==false then return end
-            accumulated += dt
-            if accumulated < 1/24 then return end
-            time += accumulated * owner.style.animationSpeed
-            accumulated=0
+        owner.patternConnection = RunService.Heartbeat:Connect(function(dt)
+            if owner.destroyed or not owner.isOpen or not owner.style.animations or owner.patternMotion == false then return end
+            time += math.min(dt, 0.05)
             if update then update(time) end
         end)
     end
@@ -1436,11 +1450,15 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
     if style.textColors.NavigationActive == theme.accent then style.textColors.NavigationActive = color end
     if style.textColors.NotificationTitle == theme.accent then style.textColors.NotificationTitle = color end
     theme.accent = color
+    if self.accentPicker then self.accentPicker.Set(color) end
     if self.descriptionsVisible then tintIcon(self.descriptionIcon, color) end
     if self.navigationHidden then tintIcon(self.navigationIcon, color) end
     theme.accentSurface = surface or theme.rail:Lerp(color, 0.14)
     for object, apply in pairs(style.accentBindings) do
         if object.Parent then apply(object, color, theme.accentSurface) end
+    end
+    for _, notice in ipairs(self.notices) do
+        if notice.restyle then notice.restyle(false) end
     end
     if self.active then
         local tab = self.active
@@ -1454,14 +1472,20 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
 end
 
 function Window:SetTheme(name: string)
-    -- Background-only themes; accept legacy names as aliases.
     local preset = themePresets[name]
-    return self:SetPattern(preset and preset.pattern or name)
+    if self.destroyed then return false end
+    if not preset then return self:SetPattern(name) end
+    self:SetPalette(name)
+    return self:SetPattern(preset.pattern)
 end
 
 function Window:SetPalette(name: string)
     if self.destroyed or not themePresets[name] then return false end
-    setPalette(self, themePresets[name])
+    local preset = themePresets[name]
+    self.surfaceTint = preset.background
+    setPalette(self, preset)
+    if self.surfacePicker then self.surfacePicker.Set(self.surfaceTint) end
+    if self.themeSelector then self.themeSelector.Set(name, true) end
     return true
 end
 
@@ -1488,10 +1512,14 @@ end
 
 function Window:SetSurfaceColor(color: Color3)
     if self.destroyed or typeof(color) ~= "Color3" then return end
-    local function tone(level, amount)
-        return Color3.fromRGB(level, level, level + 1):Lerp(color, amount)
+    self.surfaceTint = color
+    if self.surfacePicker then self.surfacePicker.Set(color) end
+    local hue, saturation, brightness = color:ToHSV()
+    local function tone(level: number, strength: number)
+        return Color3.fromHSV(hue, saturation * strength, level + 0.11 * brightness)
     end
-    setPalette(self, {rail = tone(17,0.12), background = tone(22,0.16), card = tone(28,0.20), control = tone(38,0.23), line = tone(75,0.22)})
+    setPalette(self, {rail = tone(0.08, 0.43), background = tone(0.11, 0.48), card = tone(0.15, 0.52),
+        control = tone(0.20, 0.55), line = tone(0.32, 0.48)})
 end
 
 function Window:SetNotificationPosition(position: NotificationPosition)
@@ -1515,12 +1543,11 @@ end
 
 -- From Uiverse.io by Cybercom682 - https://uiverse.io/Cybercom682/empty-wolverine-58
 -- MIT License, Copyright (c) Cybercom682
--- Native Luau adaptation of the dark alert cards. Semantic colors are independent of the UI accent.
-local alertPalettes = {
-    Success = {fill = Color3.fromRGB(20, 83, 45), hover = Color3.fromRGB(22, 101, 52), edge = Color3.fromRGB(21, 128, 61), icon = Color3.fromRGB(74, 222, 128), text = Color3.fromRGB(220, 252, 231)},
-    Info = {fill = Color3.fromRGB(30, 58, 138), hover = Color3.fromRGB(30, 64, 175), edge = Color3.fromRGB(29, 78, 216), icon = Color3.fromRGB(96, 165, 250), text = Color3.fromRGB(219, 234, 254)},
-    Warning = {fill = Color3.fromRGB(113, 63, 18), hover = Color3.fromRGB(133, 77, 14), edge = Color3.fromRGB(161, 98, 7), icon = Color3.fromRGB(250, 204, 21), text = Color3.fromRGB(254, 249, 195)},
-    Error = {fill = Color3.fromRGB(127, 29, 29), hover = Color3.fromRGB(153, 27, 27), edge = Color3.fromRGB(185, 28, 28), icon = Color3.fromRGB(248, 113, 113), text = Color3.fromRGB(254, 226, 226)},
+local noticeKinds = {
+    Success = {color = Color3.fromRGB(103, 232, 160), icon = "check"},
+    Info = {icon = "info"},
+    Warning = {color = Color3.fromRGB(255, 206, 111), icon = "alert"},
+    Error = {color = Color3.fromRGB(255, 133, 151), icon = "alert"},
 }
 
 function Window:Notify(options: NotificationOptions)
@@ -1528,18 +1555,16 @@ function Window:Notify(options: NotificationOptions)
     local settings = self.notificationSettings
     local kind = options.Kind or options.Title or "Info"
     if kind == "Information" then kind = "Info" end
-    local colors = alertPalettes[kind] or alertPalettes.Info
-    local base = options.BackgroundColor or colors.fill
-    local hoverColor = options.BackgroundColor and base:Lerp(Color3.new(1, 1, 1), 0.10) or colors.hover
+    local tones = noticeKinds[kind] or noticeKinds.Info
+    local title = options.Title or (noticeKinds[kind] and kind or "Info")
+    local iconName = resolveIcon(options.Icon or settings.Icon) or tones.icon
     local dismissible = options.Dismissible
     if dismissible == nil then dismissible = settings.Dismissible ~= false end
     local duration = bounded(options.Duration or settings.Duration, 4, 0, 120)
-    local message = (options.Title or (alertPalettes[kind] and kind or "Info")) .. " - " .. options.Text
-    local iconName = resolveIcon(options.Icon) or "info"
-    local foreground = options.TextColor or colors.text
     for _, existing in ipairs(self.notices) do
-        if existing.kind == kind and existing.message == message and existing.base == base
-            and existing.foreground == foreground and existing.iconName == iconName
+        if existing.kind == kind and existing.title == title and existing.message == options.Text
+            and existing.base == options.BackgroundColor and existing.foreground == options.TextColor
+            and existing.accent == options.Accent and existing.iconName == iconName
             and existing.dismissible == dismissible and existing.persistent == (duration == 0) then
             existing.bump(duration)
             return existing.dismiss
@@ -1549,42 +1574,74 @@ function Window:Notify(options: NotificationOptions)
     self.noticeSerial += 1
     local anchor = self.notifications.AnchorPoint
     local order = self.noticeSerial
-    local slot = frame(self.notifications, base, {
-        Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1, ClipsDescendants = true,
+    local theme = self.style.theme
+    local textColors = self.style.textColors
+    local slot = frame(self.notifications, theme.card, {
+        Size = UDim2.new(1, 0, 0, 64), BackgroundTransparency = 1, ClipsDescendants = true,
         LayoutOrder = anchor.Y == 1 and order or -order,
     })
-    local notice = {timer = nil, slot = slot, order = order, count = 1,
-        kind = kind, message = message, base = base, foreground = foreground,
+    local notice = {slot = slot, order = order, count = 1, kind = kind, title = title, message = options.Text,
+        base = options.BackgroundColor, foreground = options.TextColor, accent = options.Accent,
         iconName = iconName, dismissible = dismissible, persistent = duration == 0}
-    local card = frame(slot, base, {
-        Size = UDim2.new(1, -20, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 0), Active = true, ClipsDescendants = true,
+    local card = frame(slot, theme.card, {
+        Size = UDim2.new(1, -4, 0, 60), AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 2), Active = true,
     })
     card:SetAttribute("CustomColor", true)
-    create("UICorner", card, {CornerRadius = UDim.new(0, 8)})
-    -- Rounded left edge as in the reference; contained within the card, no overhanging stroke.
-    local stripe = frame(card, colors.edge, {Position = UDim2.fromOffset(2, 5), Size = UDim2.new(0, 4, 1, -10)})
-    stripe:SetAttribute("CustomColor", true)
-    create("UICorner", stripe, {CornerRadius = UDim.new(0, 3)})
-    local inset = 38
-    icon(card, iconName, colors.icon, 18, UDim2.new(0, 12, 0.5, -9))
-    local tail = dismissible and 84 or 58
-    local caption = text(card, "TextLabel", message, 14, {
-        Position = UDim2.fromOffset(inset, 6), Size = UDim2.new(1, -inset - tail, 1, -12),
-        Font = Enum.Font.GothamBold, TextColor3 = options.TextColor or colors.text,
-        TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+    create("UICorner", card, {CornerRadius = UDim.new(0, 12)})
+    local stroke = create("UIStroke", card, {ApplyStrokeMode = Enum.ApplyStrokeMode.Border})
+    stroke:SetAttribute("CustomColor", true)
+    local badgeIcon = frame(card, theme.control, {Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(11, 12)})
+    badgeIcon:SetAttribute("CustomColor", true)
+    create("UICorner", badgeIcon, {CornerRadius = UDim.new(0, 9)})
+    local glyph = icon(badgeIcon, iconName, theme.accent, 17, UDim2.fromOffset(6, 6))
+    local textInset = 51
+    local bodyTail = dismissible and 35 or 13
+    local heading = text(card, "TextLabel", title, 14, {
+        Position = UDim2.fromOffset(textInset, 9), Size = UDim2.new(1, -textInset - bodyTail, 0, 20),
+        Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
     })
-    local badge = text(card, "TextLabel", "x1", 13, {
-        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, dismissible and -34 or -10, 0.5, 0),
-        Size = UDim2.fromOffset(42, 24), BackgroundColor3 = base:Lerp(Color3.new(0, 0, 0), 0.24),
-        BackgroundTransparency = 0, TextColor3 = foreground, Font = Enum.Font.GothamBold,
+    local message = text(card, "TextLabel", options.Text, 13, {
+        Position = UDim2.fromOffset(textInset, 30), Size = UDim2.new(1, -textInset - bodyTail, 0, 20),
+        TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+    })
+    local badge = text(card, "TextLabel", "", 11, {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -bodyTail, 0, 10),
+        Size = UDim2.fromOffset(38, 18), BackgroundTransparency = 0, Visible = false, Font = Enum.Font.GothamBold,
     })
     badge:SetAttribute("CustomColor", true)
-    create("UICorner", badge, {CornerRadius = UDim.new(0, 6)})
-    local badgeScale = create("UIScale", badge, {Scale = 1})
-    local scale = create("UIScale", card, {Scale = 1})
-    local dismissing = false
+    create("UICorner", badge, {CornerRadius = UDim.new(0, 5)})
+    local track = frame(card, theme.line, {
+        Position = UDim2.new(0, 12, 1, -6), Size = UDim2.new(1, -24, 0, 2), Visible = duration > 0,
+    })
+    track:SetAttribute("CustomColor", true)
+    local fill = frame(track, theme.accent, {Size = UDim2.fromScale(1, 1)})
+    fill:SetAttribute("CustomColor", true)
+    local hovered, dismissing = false, false
+    notice.restyle = function(animated: boolean)
+        if dismissing then return end
+        local accent = options.Accent or tones.color or theme.accent
+        local base = options.BackgroundColor or theme.card:Lerp(accent, 0.10)
+        local brightAccent = accent:Lerp(textColors.Primary, 0.17)
+        animate(card, animated and 0.20 or 0, {BackgroundColor3 = hovered and base:Lerp(accent, 0.10) or base})
+        stroke.Color = theme.line:Lerp(accent, 0.37)
+        badgeIcon.BackgroundColor3 = theme.control:Lerp(accent, 0.18)
+        tintIcon(glyph, brightAccent)
+        heading.TextColor3 = options.TextColor or textColors.Primary
+        message.TextColor3 = options.TextColor or textColors.Primary:Lerp(textColors.Muted, 0.55)
+        badge.TextColor3 = brightAccent
+        badge.BackgroundColor3 = badgeIcon.BackgroundColor3
+        track.BackgroundColor3 = theme.line
+        fill.BackgroundColor3 = accent
+    end
+    notice.restyle(false)
+    if dismissible then
+        local close = button(card, "", UDim2.fromOffset(24, 24), function() notice.dismiss() end, true)
+        close.Position = UDim2.new(1, -30, 0, 7)
+        styleButton(close, true)
+        icon(close, "close", textColors.Muted, 13, UDim2.fromOffset(5, 5))
+    end
     local lastWidth = -1
     local function fit()
         if dismissing then return end
@@ -1592,61 +1649,60 @@ function Window:Notify(options: NotificationOptions)
         if width <= 0 then width = bounded(settings.Width, 330, 210, 600) end
         if width == lastWidth then return end
         lastWidth = width
-        local available = math.max(35, width - 20 - inset - tail)
-        local measured = TextService:GetTextSize(message, caption.TextSize, caption.Font, Vector2.new(available, 10000))
-        local h = math.max(38, math.ceil(measured.Y) + 16)
-        slot.Size = UDim2.new(1, 0, 0, h + 12)
+        local available = math.max(35, width - 4 - textInset - bodyTail)
+        local measured = TextService:GetTextSize(options.Text, message.TextSize, message.Font, Vector2.new(available, 10000))
+        local h = math.max(59, math.ceil(measured.Y) + 42)
+        message.Size = UDim2.new(1, -textInset - bodyTail, 0, h - 41)
+        card.Size = UDim2.new(1, -4, 0, h)
+        slot.Size = UDim2.new(1, 0, 0, h + 4)
     end
     slot:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
     fit()
+    local function stopTimer()
+        if notice.timer then task.cancel(notice.timer); notice.timer = nil end
+        if notice.progress then notice.progress:Cancel(); notice.progress:Destroy(); notice.progress = nil end
+    end
+    local function slide(distance: number): UDim2
+        local x = self.notifications.AnchorPoint.X
+        if x == 0.5 then return UDim2.new(0.5, 0, 0, 2 + (self.notifications.AnchorPoint.Y == 1 and distance or -distance)) end
+        return UDim2.new(0.5, x < 0.5 and -distance or distance, 0, 2)
+    end
     notice.dismiss = function(immediate: boolean?)
         local index = table.find(self.notices, notice)
         if not index then return end
         dismissing = true
         table.remove(self.notices, index)
-        if notice.timer then task.cancel(notice.timer); notice.timer = nil end
-        if immediate or not self.style.animations then slot:Destroy() else
-            animate(card, 0.16, {Position = UDim2.new(0.5, self.notifications.AnchorPoint.X < 0.5 and -340 or 340, 0.5, 0)})
-            animate(slot, 0.18, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quad, function()
+        stopTimer()
+        if immediate or not self.style.animations then
+            slot:Destroy()
+        else
+            animate(card, 0.19, {Position = slide(math.max(slot.AbsoluteSize.X, card.AbsoluteSize.Y))})
+            animate(slot, 0.23, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Cubic, function()
                 if slot.Parent then slot:Destroy() end
             end)
         end
     end
-    if dismissible then
-        local close = create("TextButton", card, {Text = "", BackgroundTransparency = 1, AutoButtonColor = false,
-            Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0)})
-        icon(close, "close", colors.text, 13, UDim2.fromOffset(6, 6))
-        close.Activated:Connect(function() notice.dismiss() end)
-    end
-    card.MouseEnter:Connect(function()
-        if dismissing then return end
-        animate(card, 0.30, {BackgroundColor3 = hoverColor})
-        animate(scale, 0.30, {Scale = 1.05}, Enum.EasingStyle.Quad)
-    end)
-    card.MouseLeave:Connect(function()
-        if dismissing then return end
-        animate(card, 0.30, {BackgroundColor3 = base})
-        animate(scale, 0.30, {Scale = 1}, Enum.EasingStyle.Quad)
-    end)
+    card.MouseEnter:Connect(function() hovered = true; notice.restyle(true) end)
+    card.MouseLeave:Connect(function() hovered = false; notice.restyle(true) end)
     table.insert(self.notices, notice)
-    card.Position = UDim2.new(0.5, anchor.X < 0.5 and -24 or 24, 0.5, 0)
-    animate(card, 0.22, {Position = UDim2.fromScale(0.5, 0.5)})
-    local function armTimer(seconds)
-        if notice.timer then task.cancel(notice.timer); notice.timer = nil end
-        if seconds > 0 then
-            notice.timer = task.delay(seconds, function() notice.timer = nil; notice.dismiss() end)
+    if self.style.animations then card.Position = slide(24) end
+    animate(card, 0.29, {Position = UDim2.new(0.5, 0, 0, 2)})
+    local function armTimer(seconds: number)
+        stopTimer()
+        track.Visible = seconds > 0 and self.style.animations
+        if seconds <= 0 then return end
+        if track.Visible then
+            fill.Size = UDim2.fromScale(1, 1)
+            notice.progress = TweenService:Create(fill, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {Size = UDim2.fromScale(0, 1)})
+            notice.progress:Play()
         end
+        notice.timer = task.delay(seconds, function() notice.timer = nil; notice.dismiss() end)
     end
-    notice.bump = function(seconds)
-        if dismissing then return end
+    notice.bump = function(seconds: number)
         notice.count += 1
         badge.Text = "x" .. (notice.count > 999 and "999+" or tostring(notice.count))
-        if self.style.animations then
-            animate(badgeScale, 0, {Scale = 1.12})
-            animate(badgeScale, 0.26, {Scale = 1}, Enum.EasingStyle.Back)
-        else
-            animate(badgeScale, 0, {Scale = 1})
-        end
+        badge.Visible = true
+        heading.Size = UDim2.new(1, -textInset - bodyTail - 41, 0, 20)
         armTimer(seconds)
     end
     armTimer(duration)
@@ -2682,7 +2738,7 @@ local function makeColorPicker(owner)
     local style = owner.style
     local palette = style.theme
     local center = Vector2.new(0.5, 0.5)
-    local panel = frame(owner.modal, palette.rail, {
+    local panel = frame(owner.modal, palette.card, {
         Size = UDim2.new(1, -24, 1, -16), Position = UDim2.fromScale(0.5, 0.5),
         AnchorPoint = center, ZIndex = 2, Active = true, Visible = false,
     })
@@ -2709,12 +2765,6 @@ local function makeColorPicker(owner)
     })
     create("UIAspectRatioConstraint", wheel, { AspectRatio = 1, AspectType = Enum.AspectType.FitWithinMaxSize })
     drawColorWheel(wheel, style)
-    local shade = frame(wheel, Color3.new(), {
-        Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = center, ZIndex = 2,
-        Size = UDim2.fromScale(wheelRadius * 2, wheelRadius * 2),
-    })
-    circle(shade)
-
     text(panel, "TextLabel", "Brightness", 12, {
         Position = UDim2.new(0, 16, 1, -113), Size = UDim2.fromOffset(66, 27),
         TextColor3 = style.textColors.Muted, TextXAlignment = Enum.TextXAlignment.Left,
@@ -2755,7 +2805,6 @@ local function makeColorPicker(owner)
         preview.BackgroundColor3 = color
         brightnessMarker.Position = UDim2.fromScale(brightness, 0.5)
         brightnessMarker.BackgroundColor3 = color
-        shade.BackgroundTransparency = brightness
         gradient.Color = ColorSequence.new(Color3.new(), Color3.fromHSV(hue, saturation, 1))
         local values = { color.R, color.G, color.B }
         for index, box in ipairs(fields) do
@@ -2861,6 +2910,10 @@ function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3)
     circle(swatch)
     swatch:SetAttribute("CustomColor", true)
     outline(swatch)
+    return { Set = function(nextColor: Color3)
+        color = nextColor
+        swatch.BackgroundColor3 = nextColor
+    end }
 end
 
 -- A reusable, ordered list with direct manipulation and keyboard-friendly arrows.
@@ -2989,7 +3042,7 @@ function Section:Progress(title: string, initial: number)
 end
 
 local Library = {
-    ThemeNames = table.freeze(table.clone(patternNames)),
+    ThemeNames = table.freeze(table.clone(themeNames)),
     PaletteNames = table.freeze(table.clone(themeNames)),
     PatternNames = table.freeze(table.clone(patternNames)),
     IconLicense = "https://lucide.dev/license",
@@ -3019,6 +3072,10 @@ function Library:CreateWindow(options: WindowOptions?)
     end
     local window = Window.new(parent, settings.Title, settings)
     local themes = window:AddTab("Themes", "palette", {Dock=true})
+    local presets = themes:AddSection("Theme presets", {Collapsible = false})
+    window.themeSelector = presets:Dropdown("Theme", themeNames, "Graphite", function(name)
+        window:SetTheme(name)
+    end, {Description = "Applies the theme's colors, accent, and matching background."})
     local patterns = themes:AddSection("Background", {Collapsible=false})
     window.patternSelector = patterns:Dropdown("Background style", patternNames, "Solid", function(name)
         window:SetPattern(name)
@@ -3049,8 +3106,8 @@ function Library:CreateWindow(options: WindowOptions?)
     ui:Slider("Animation speed",0.25,2.5,0.25,window.style.animationSpeed,function(value) window:SetAnimationSpeed(value) end)
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
     local colors = settingsTab:AddSection("Appearance")
-    colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
-    colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
+    window.accentPicker = colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
+    window.surfacePicker = colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
     return window
 end
 

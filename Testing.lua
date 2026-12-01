@@ -851,6 +851,9 @@ local function bindTooltip(owner, control: GuiButton, copy: string)
     control.Activated:Connect(function() owner:HideTooltip(control) end)
 end
 
+local pageScrollInset = 10
+local pageContentInset = 8
+
 function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local settings = options or {}
     local guiName = settings.Id or "CustomScriptUI"
@@ -1002,12 +1005,13 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Position = UDim2.fromScale(1, 1), ZIndex = 4, Selectable = false, Visible = self.resizable,
     })
     local gripFace = frame(self.grip, palette.control, {
-        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3),
-        Size = UDim2.fromOffset(27, 27), Active = false,
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -7, 1, -7),
+        Size = UDim2.fromOffset(28, 28), Active = false,
     })
-    round(gripFace, 13)
+    round(gripFace, 10)
     local gripStroke = outline(gripFace)
-    local gripParts = icon(gripFace, "resize", textColors.Muted, 17, UDim2.fromOffset(5, 5))
+    local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 18, UDim2.fromScale(0.5, 0.5))
+    if gripGlyph then gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5) end
     local hovering = false
     local held = false
     local function updateGrip()
@@ -1108,11 +1112,12 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     round(shortcut, 4)
     self.nav = create("ScrollingFrame", self.shell, {
         BackgroundColor3 = palette.rail, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
-        ScrollBarThickness = 2, Position = UDim2.fromOffset(0, 56),
+        ScrollBarThickness = 2, Position = UDim2.fromOffset(4, 56), ClipsDescendants = true,
+        ScrollBarImageColor3 = palette.line,
     })
     create("UIPadding", self.nav, {
-        PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
-        PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+        PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6),
+        PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 4),
     })
     self.navLayout = stack(self.nav, 3)
     self.dock = frame(self.shell, palette.rail, {
@@ -1132,8 +1137,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -72, 0, 38),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Heading,
     })
+    local pageBottomInset = self.resizable and 42 or 12
     self.pages = frame(self.body, palette.background, {
-        BackgroundTransparency = 1, ClipsDescendants = true, Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 1, -60),
+        BackgroundTransparency = 1, ClipsDescendants = true,
+        Position = UDim2.fromOffset(pageScrollInset, 60),
+        Size = UDim2.new(1, -2 * pageScrollInset, 1, -60 - pageBottomInset),
     })
     style.glassRoot = self.pages
 
@@ -1230,9 +1238,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         self.dock.Visible = not compact and not navigationHidden and dockHeight > 0
         self.sideSearch.Visible = not compact and not navigationHidden
         self.nav.Visible = not navigationHidden
-        self.nav.Position = UDim2.fromOffset(0, compact and 56 or 107)
-        self.nav.Size = compact and UDim2.new(1, 0, 0, 56)
-            or UDim2.new(0, 180, 1, -107 - (dockHeight > 0 and dockHeight + 20 or 0))
+        self.nav.Position = UDim2.fromOffset(4, compact and 56 or 107)
+        self.nav.Size = compact and UDim2.new(1, -8, 0, 53)
+            or UDim2.new(0, 172, 1, -115 - (dockHeight > 0 and dockHeight + 20 or 0))
         self.navLayout.FillDirection = compact and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         self.nav.ScrollingDirection = compact and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y
         self.nav.AutomaticCanvasSize = compact and Enum.AutomaticSize.X or Enum.AutomaticSize.Y
@@ -1987,8 +1995,8 @@ function Window:Select(tab)
         end
     end
     if changed then
-        animate(tab.page, 0, {Position = UDim2.fromOffset(self.style.animations and 10 or 0, 0)})
-        animate(tab.page, 0.30, {Position = UDim2.fromOffset(0, 0)}, Enum.EasingStyle.Quart)
+        animate(tab.grid, 0, {Position = UDim2.fromOffset(pageContentInset + (self.style.animations and 4 or 0), 0)})
+        animate(tab.grid, 0.30, {Position = UDim2.fromOffset(pageContentInset, 0)}, Enum.EasingStyle.Quart)
     end
 end
 
@@ -2029,15 +2037,15 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     round(tab.marker, 2)
     bindAccent(self.style, tab.marker, function(object, color) object.BackgroundColor3 = color end)
     tab.page = create("ScrollingFrame", self.pages, {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
         ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 3, ScrollBarImageColor3 = palette.line, ScrollBarImageTransparency = 0.15, Visible = false,
     })
     local grid = frame(tab.page, palette.background, {
-        Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -36, 0, 0),
+        Position = UDim2.fromOffset(pageContentInset, 0), Size = UDim2.new(1, -2 * pageContentInset, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })
-    create("UIPadding", tab.page, { PaddingBottom = UDim.new(0, 40) })
+    create("UIPadding", tab.page, { PaddingBottom = UDim.new(0, 14) })
     tab.grid = grid
     stack(grid, 16)
     tab.columns = frame(grid, palette.background, {
@@ -3004,7 +3012,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     label.TextColor3 = owner.style.textColors.Muted
     local list = frame(row, theme.card, {Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, #initial * pitch), BackgroundTransparency = 1})
     local ordered, original = {}, {}
-    local held = nil
+    local held, activeDrag = nil, nil
     local function snapshot()
         local values = {}
         for index, item in ipairs(ordered) do values[index] = item.value end
@@ -3033,13 +3041,16 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
         round(card, 10)
         local border = surface(card)
         registerGlass(card, 0.68)
-        local grip = text(card, "TextButton", "", 24, {AnchorPoint=Vector2.new(1,0.5), Position=UDim2.new(1,-8,0.5,0), Size=UDim2.fromOffset(56,48), BackgroundColor3=theme.rail, BackgroundTransparency=0, TextColor3=theme.muted, AutoButtonColor=false, Selectable=false})
+        local grip = frame(card, theme.rail, {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
+            Size = UDim2.fromOffset(40, 40), Active = false,
+        })
         round(grip,8)
         outline(grip)
         local gripDots = {}
         for dy=0,2 do
             for dx=0,1 do
-                local dot=frame(grip,theme.muted,{Size=UDim2.fromOffset(5,5), Position=UDim2.fromOffset(19+dx*12,9+dy*12),Active=false})
+                local dot=frame(grip,theme.muted,{Size=UDim2.fromOffset(5,5), Position = UDim2.fromOffset(13 + dx * 9, 8 + dy * 9),Active=false})
                 round(dot,2)
                 table.insert(gripDots,dot)
             end
@@ -3049,27 +3060,52 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
         text(card, "TextLabel", value, 18, {Position=UDim2.fromOffset(70,0), Size=UDim2.new(1,-144,1,0), TextXAlignment=Enum.TextXAlignment.Left, Font=Enum.Font.GothamMedium})
         local item = {card=card, rank=rank, value=value}
         table.insert(ordered,item); table.insert(original,item)
-        grip.MouseEnter:Connect(function() for _, dot in ipairs(gripDots) do animate(dot,0.14,{BackgroundColor3=theme.accent}) end end)
-        grip.MouseLeave:Connect(function() for _, dot in ipairs(gripDots) do animate(dot,0.14,{BackgroundColor3=theme.muted}) end end)
-        grip.InputBegan:Connect(function(input)
+        local dragTarget = create("TextButton", card, {
+            Name = "Reorder " .. value, Text = "", Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1, AutoButtonColor = false, Selectable = false, ZIndex = 2,
+        })
+        dragTarget.MouseEnter:Connect(function()
+            for _, dot in ipairs(gripDots) do animate(dot, 0.14, {BackgroundColor3 = theme.accent}) end
+        end)
+        dragTarget.MouseLeave:Connect(function()
+            for _, dot in ipairs(gripDots) do animate(dot, 0.14, {BackgroundColor3 = theme.muted}) end
+        end)
+        dragTarget.InputBegan:Connect(function(input)
             local kind = input.UserInputType
-            if owner.pointerDrag or owner.modal.Visible or owner.closeDropdown or (kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch) then return end
+            local touch = kind == Enum.UserInputType.Touch
+            if owner.pointerDrag or owner.modal.Visible or owner.closeDropdown
+                or (kind ~= Enum.UserInputType.MouseButton1 and not touch) then return end
+            local start = input.Position
             local startIndex = table.find(ordered, item)
             local oldScroll = page.ScrollingEnabled
             local scaleY = math.max(0.01, list.AbsoluteSize.Y / (#ordered * pitch))
-            local offset = (input.Position.Y - card.AbsolutePosition.Y) / scaleY
-            held = item
-            animate(card, 0, {Position = card.Position})
-            card.ZIndex = 4
-            page.ScrollingEnabled = false
-            animate(card, 0.15, {BackgroundColor3 = theme.accentSurface})
-            animate(border, 0.15, {Color = theme.accent, Transparency = 0})
-            owner.pointerDrag = {input = input, update = function(_, y)
+            local offset = (start.Y - card.AbsolutePosition.Y) / scaleY
+            local drag
+            local function begin()
+                if owner.pointerDrag ~= drag or owner.destroyed then return end
+                held = item
+                animate(card, 0, {Position = card.Position})
+                card.ZIndex = 4
+                page.ScrollingEnabled = false
+                animate(card, 0.15, {BackgroundColor3 = theme.accentSurface})
+                animate(border, 0.15, {Color = theme.accent, Transparency = 0})
+            end
+            drag = {input = input, update = function(x, y)
+                if held ~= item then
+                    local distance = math.max(math.abs(x - start.X), math.abs(y - start.Y))
+                    if touch then
+                        if distance > 10 then owner:ReleasePointer() end
+                        return
+                    end
+                    if distance < 4 then return end
+                    begin()
+                end
                 local top = math.clamp((y - list.AbsolutePosition.Y) / scaleY - offset, 0, (#ordered - 1) * pitch)
                 animate(card, 0, {Position = UDim2.fromOffset(0, top)})
                 reorder(item, math.floor(top / pitch + 0.5) + 1)
             end, finish = function()
-                if owner.destroyed then return end
+                activeDrag = nil
+                if owner.destroyed or held ~= item then return end
                 held = nil
                 page.ScrollingEnabled = oldScroll
                 card.ZIndex = 1
@@ -3078,13 +3114,16 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
                 layout(true)
                 if table.find(ordered, item) ~= startIndex then onChanged(snapshot()) end
             end}
+            owner.pointerDrag = drag
+            activeDrag = drag
+            if touch then task.delay(0.18, begin) end
         end)
     end
     layout(false)
     return {
         Get = snapshot,
         Reset = function()
-            if held then owner:ReleasePointer() end
+            if activeDrag and owner.pointerDrag == activeDrag then owner:ReleasePointer() end
             ordered = table.clone(original)
             layout(true)
             onChanged(snapshot())

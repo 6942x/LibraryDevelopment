@@ -870,6 +870,14 @@ local function fileSettingsStorage()
     }
 end
 
+local function configLabel(value)
+    if type(value) ~= "string" then return nil end
+    local name = value:match("^%s*(.-)%s*$")
+    local length = utf8.len(name)
+    if not length or length == 0 or length > 48 or name:find("%c") then return nil end
+    return name, string.lower(name)
+end
+
 local function makeSettingsStore(options, player)
     if options.SaveSettings == false or not player then return nil end
     local storage = options.SettingsStorage or fileSettingsStorage()
@@ -878,21 +886,83 @@ local function makeSettingsStore(options, player)
     local identifier = configName(options.SettingsId or options.Id or "Default")
     local account = root .. "/Accounts/" .. configName(player.Name) .. "_" .. tostring(player.UserId) .. "/"
     local shared = root .. "/Shared/"
-    local function read(path)
+    local function read(path, maximumBytes)
         local ok, copy = pcall(storage.Read, path)
-        if not ok or type(copy) ~= "string" or #copy > 262144 then return nil end
-        local decoded, data = pcall(HttpService.JSONDecode, HttpService, copy)
-        if decoded and type(data) == "table" and data.version == 1 then return data, copy end
-        return nil
+        if not ok or type(copy) ~= "string" then return nil end
+        if #copy <= (maximumBytes or 262144) then
+            local decoded, data = pcall(HttpService.JSONDecode, HttpService, copy)
+            if decoded and type(data) == "table" and data.version == 1 then return data, copy end
+        end
+        return nil, nil, true
     end
-    local function write(path, data)
+    local function write(path, data, maximumBytes)
         local encoded, copy = pcall(HttpService.JSONEncode, HttpService, data)
-        if not encoded or #copy > 262144 then return false end
+        if not encoded or #copy > (maximumBytes or 262144) then return false end
         local ok, result = pcall(storage.Write, path, copy)
         return ok and result ~= false
     end
+    local function replace(path, data, maximumBytes)
+        local _, previous = read(path, maximumBytes)
+        if previous then pcall(storage.Write, path .. ".bak", previous) end
+        return write(path, data, maximumBytes)
+    end
+    local function scopedFolder(scope)
+        return scope == "For all accounts" and shared or account
+    end
     local function profile(scope)
-        return (scope == "For all accounts" and shared or account) .. identifier .. ".json"
+        return scopedFolder(scope) .. identifier .. ".json"
+    end
+    local catalogLimit = 2097152
+    local function readCatalog(mode)
+        local path = scopedFolder(mode) .. "Configs/" .. identifier .. ".json"
+        local primary, _, corrupt = read(path, catalogLimit)
+        if primary and type(primary.entries) == "table" then return primary, path end
+        local backup, _, backupCorrupt = read(path .. ".bak", catalogLimit)
+        if backup and type(backup.entries) == "table" then return backup, path end
+        if corrupt or backupCorrupt or primary or backup then return nil, path end
+        return {version = 1, entries = {}}, path
+    end
+    local autoloadPath = account .. "Autoload/" .. identifier .. ".json"
+    local function readAutoload()
+        local primary = read(autoloadPath)
+        local backup = not primary and read(autoloadPath .. ".bak")
+        local data = primary or backup
+        if data and type(data.names) == "table" then return data end
+        return {version = 1, names = {}}
+    end
+    local function loadConfig(mode, name)
+        local _, key = configLabel(name)
+        if not key then return nil end
+        local catalog = readCatalog(mode)
+        local entry = catalog and catalog.entries[key]
+        if type(entry) == "table" and type(entry.profile) == "table" and entry.profile.version == 1 then
+            return entry.profile, configLabel(entry.name)
+        end
+        return nil
+    end
+    local function listConfigs(mode)
+        local catalog = readCatalog(mode)
+        if not catalog then return nil end
+        local names = {}
+        for _, entry in pairs(catalog.entries) do
+            local name = type(entry) == "table" and configLabel(entry.name)
+            if name then table.insert(names, name) end
+        end
+        table.sort(names, function(left, right) return string.lower(left) < string.lower(right) end)
+        return names
+    end
+    local function saveConfig(mode, rawName, data, overwrite)
+        local name, key = configLabel(rawName)
+        if not name then return nil, "Enter a config name up to 48 characters." end
+        local catalog, path = readCatalog(mode)
+        if not catalog then return nil, "Could not read the config list." end
+        local current = catalog.entries[key]
+        if current and not overwrite then return nil, "A config with that name already exists." end
+        if overwrite and not current then return nil, "That config no longer exists." end
+        if current then name = configLabel(current.name) or name end
+        catalog.entries[key] = {name = name, profile = data}
+        if not replace(path, catalog, catalogLimit) then return nil, "Could not write the config." end
+        return name
     end
     local scopePath = account .. "Scope/" .. identifier .. ".json"
     local scope = read(scopePath)
@@ -902,14 +972,26 @@ local function makeSettingsStore(options, player)
             local path = profile(mode)
             return read(path) or read(path .. ".bak")
         end,
-        Save = function(mode, data)
-            local path = profile(mode)
-            local _, previous = read(path)
-            if previous then pcall(storage.Write, path .. ".bak", previous) end
-            return write(path, data)
-        end,
+        Save = function(mode, data) return replace(profile(mode), data) end,
         SaveScope = function(mode)
             return write(scopePath, {version = 1, mode = mode})
+        end,
+        ListConfigs = listConfigs,
+        LoadConfig = loadConfig,
+        SaveConfig = saveConfig,
+        GetAutoload = function(mode)
+            return configLabel(readAutoload().names[mode])
+        end,
+        SetAutoload = function(mode, name)
+            local canonical
+            if name ~= nil then
+                local data
+                data, canonical = loadConfig(mode, name)
+                if not data or not canonical then return false end
+            end
+            local record = readAutoload()
+            record.names[mode] = canonical
+            return replace(autoloadPath, record)
         end,
     }
 end
@@ -1767,6 +1849,10 @@ end
 function Window:SetSettingsScope(scope: string)
     if not self.settingsStore or scope == self.settingsScope then return end
     if scope ~= "Per account" and scope ~= "For all accounts" then return end
+    if self.configBusy then
+        self.scopeSelector.Set(self.settingsScope, true)
+        return
+    end
     if not self:FlushSettings() or not self.settingsStore.SaveScope(scope) then
         self.scopeSelector.Set(self.settingsScope, true)
         self.settingsStatus.Text = "Could not change where settings are saved."
@@ -1780,6 +1866,7 @@ function Window:SetSettingsScope(scope: string)
     else
         self:QueueSave()
     end
+    if self.refreshConfigs then self.refreshConfigs(true) end
 end
 
 function Window:RequestClose()
@@ -2226,7 +2313,7 @@ function Window:RenderResults()
         end
     end
     table.sort(matches, function(a, b) if a.score == b.score then return a.index < b.index end return a.score > b.score end)
-    local count = math.min(#matches, 80)
+    local count = self.showAllListResults and #matches or math.min(#matches, 80)
     local theme = self.style.theme
     for index = 1, count do
         local entry = matches[index].entry
@@ -2285,10 +2372,11 @@ function Window:RenderResults()
     self:MoveSearchSelection(0, 1, true, true)
 end
 
-function Window:OpenList(title: string, entries: {ListEntry})
+function Window:OpenList(title: string, entries: {ListEntry}, showAll: boolean?)
     self:CloseModal(true)
     self.panel.Visible = true
     self.isGlobalSearch = title == "Search controls"
+    self.showAllListResults = showAll == true
     self.entries = table.create(#entries)
     for index, entry in ipairs(entries) do
         self.entries[index] = { title = entry.title, subtitle = entry.subtitle, glyph = entry.glyph,
@@ -2744,7 +2832,7 @@ function Section:Input(title: string, initial: string, onChanged: (string) -> ()
         end
     end
     control.FocusLost:Connect(function() set(control.Text) end)
-    local handle = {Get = function() return value end, Set = set}
+    local handle = {Get = function() return value end, GetDraft = function() return control.Text end, Set = set}
     trackConfig(owner, options, handle, "string")
     return handle
 end
@@ -3603,6 +3691,121 @@ function Library:ColorText(value: string, color: Color3): string
     return string.format('<font color="#%02X%02X%02X">%s</font>', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255), escaped)
 end
 
+
+local function addConfigControls(window, settingsTab)
+    local store = window.settingsStore
+    local section = settingsTab:AddSection("Configurations")
+    local input = section:Input("Config name", "", function() end)
+    local selected, chooser
+    local status
+    local autoloadLabel
+    local function report(copy)
+        status.Text = copy
+    end
+    local function refresh(reset: boolean?)
+        local names = store.ListConfigs(window.settingsScope)
+        local autoload = store.GetAutoload(window.settingsScope)
+        autoloadLabel.Text = autoload and "Autoload: " .. autoload or "Autoload: None"
+        if not names then
+            report("Could not read the config list.")
+            return nil
+        end
+        if reset or (selected and not table.find(names, selected)) then
+            selected = autoload and table.find(names, autoload) and autoload or nil
+        end
+        chooser.Text = selected or "Select"
+        return names
+    end
+    local function run(action)
+        return function()
+            if window.configBusy or window.destroyed then return end
+            window.configBusy = true
+            local ok, reason = pcall(action)
+            window.configBusy = false
+            if not ok and not window.destroyed then
+                report("Could not complete the config action.")
+                warn("[Graphite] Config action failed: " .. tostring(reason))
+            end
+        end
+    end
+    chooser = section:Button("Saved config", "Select", run(function()
+        local names = refresh()
+        if not names then return end
+        if #names == 0 then
+            report("Create a config to add it to the list.")
+            return
+        end
+        local entries = table.create(#names)
+        for index, name in ipairs(names) do
+            entries[index] = {title = name, glyph = "file", action = function()
+                window:CloseModal()
+                selected = name
+                chooser.Text = name
+                report("Selected " .. name .. ".")
+            end}
+        end
+        window:OpenList("Select a saved config", entries, true)
+    end))
+    local function createConfig(autoload: boolean)
+        local name, reason = store.SaveConfig(window.settingsScope, input.GetDraft(), window:SnapshotSettings(), false)
+        if not name then report(reason); return end
+        selected = name
+        local assigned = autoload and store.SetAutoload(window.settingsScope, name)
+        refresh()
+        if assigned then
+            report("Created " .. name .. " and enabled autoload.")
+        elseif autoload then
+            report("Created " .. name .. ". Could not set autoload.")
+        else
+            report("Created " .. name .. ".")
+        end
+    end
+    section:Button("Create config", "Create", run(function() createConfig(false) end))
+    section:Button("Create as autoload", "Create & set", run(function() createConfig(true) end))
+    section:Button("Load selected config", "Load", run(function()
+        if not selected then report("Select a config to load."); return end
+        local profile, name = store.LoadConfig(window.settingsScope, selected)
+        if not profile then refresh(); report("Could not load the selected config."); return end
+        window:CloseModal(true)
+        window:ApplySettings(profile)
+        window:QueueSave()
+        report("Loaded " .. (name or selected) .. ".")
+    end))
+    section:Button("Overwrite selected config", "Overwrite", run(function()
+        if not selected then report("Select a config to overwrite."); return end
+        local scope, target = window.settingsScope, selected
+        window:OpenList("Overwrite " .. target .. "?", {
+            {title = "Keep existing config", action = function() window:CloseModal() end},
+            {title = "Overwrite with current settings", glyph = "upload", action = run(function()
+                window:CloseModal()
+                if window.settingsScope ~= scope then return end
+                local name, reason = store.SaveConfig(scope, target, window:SnapshotSettings(), true)
+                if not name then refresh(); report(reason); return end
+                report("Updated " .. name .. ".")
+            end)},
+        })
+    end))
+    section:Button("Refresh list", "Refresh", run(function()
+        local names = refresh()
+        if names then report(#names == 1 and "1 saved config." or tostring(#names) .. " saved configs.") end
+    end))
+    section:Button("Autoload selected config", "Set", run(function()
+        if not selected then report("Select a config for autoload."); return end
+        if not store.SetAutoload(window.settingsScope, selected) then report("Could not set autoload."); return end
+        refresh()
+        report("Autoload enabled for this account.")
+    end))
+    section:Button("Clear account autoload", "Clear", run(function()
+        if not store.SetAutoload(window.settingsScope, nil) then report("Could not clear autoload."); return end
+        refresh()
+        report("Autoload cleared for this account.")
+    end))
+    autoloadLabel = section:Label("")
+    status = section:Label("Create or select a saved config.")
+    window.refreshConfigs = refresh
+    refresh(true)
+end
+
 function Library:CreateWindow(options: WindowOptions?)
     local settings = options or {}
     local parent = settings.Parent
@@ -3700,12 +3903,20 @@ function Library:CreateWindow(options: WindowOptions?)
             window:SetSettingsScope(scope)
         end)
         window.settingsStatus = storage:Label("Changes save automatically.")
-        local profile = window.settingsStore.Load(window.settingsScope)
+        addConfigControls(window, settingsTab)
+        local autoload = window.settingsStore.GetAutoload(window.settingsScope)
+        local profile = autoload and window.settingsStore.LoadConfig(window.settingsScope, autoload)
         if profile then
             window:ApplySettings(profile)
-            window.settingsStatus.Text = "Saved settings loaded."
+            window.settingsStatus.Text = "Autoloaded " .. autoload .. "."
         else
-            window:QueueSave()
+            profile = window.settingsStore.Load(window.settingsScope)
+            if profile then window:ApplySettings(profile) else window:QueueSave() end
+            if autoload then
+                window.settingsStatus.Text = "Autoload unavailable. Using regular settings."
+            elseif profile then
+                window.settingsStatus.Text = "Saved settings loaded."
+            end
         end
     else
         storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")

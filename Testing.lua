@@ -960,7 +960,7 @@ local function trackConfig(owner, options, handle, kind)
 end
 
 local function tooltipPosition(pointer: Vector2, bounds: Vector2, size: Vector2): (number, number)
-    local gap, margin = 12, 5
+    local gap, margin = 6, 5
     local x, y = pointer.X + gap, pointer.Y + gap
     if x + size.X > bounds.X - margin then x = pointer.X - gap - size.X end
     if y + size.Y > bounds.Y - margin then y = pointer.Y - gap - size.Y end
@@ -977,12 +977,14 @@ end
 function Window:PlaceTooltip()
     if not self.tooltipSource then return end
     local scale = math.max(0.01, self.openScale.Scale)
-    local deviceOrigin = GuiService:GetInsetArea(self.gui.ScreenInsets).Min
+    local fullArea = GuiService:GetInsetArea(Enum.ScreenInsets.None)
+    local viewportArea = GuiService:GetInsetArea(self.gui.ScreenInsets)
+    local viewportOrigin = viewportArea.Min - fullArea.Min
     local windowOrigin = self.shell.AbsolutePosition - self.viewport.AbsolutePosition
-    local point = (UserInputService:GetMouseLocation() - deviceOrigin - windowOrigin) / scale
-    local size = Vector2.new(self.tooltip.Size.X.Offset, self.tooltip.Size.Y.Offset)
-    local x, y = tooltipPosition(point, self.shell.AbsoluteSize / scale, size)
-    self.tooltip.Position = UDim2.fromOffset(x, y)
+    local pointer = UserInputService:GetMouseLocation() - viewportOrigin - windowOrigin
+    local size = Vector2.new(self.tooltip.Size.X.Offset, self.tooltip.Size.Y.Offset) * scale
+    local x, y = tooltipPosition(pointer, self.shell.AbsoluteSize, size)
+    self.tooltip.Position = UDim2.fromOffset(x / scale, y / scale)
 end
 
 local function bindTooltip(owner, control: GuiButton, copy: string)
@@ -1137,7 +1139,8 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     }
     self.tooltip = text(self.shell, "TextLabel", "", 12, {
         BackgroundColor3 = palette.control, BackgroundTransparency = 0, Visible = false, ZIndex = 9,
-        TextColor3 = textColors.Primary, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, Active = false,
+        TextColor3 = textColors.Primary, TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Active = false,
     })
     round(self.tooltip, 7)
     outline(self.tooltip)
@@ -2397,7 +2400,7 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
         tab.iconParts = icon(tab.button, iconName, self.style.textColors.Navigation, 16, UDim2.new(0, 12, 0.5, -8))
         tab.caption = text(tab.button, "TextLabel", name, 13, {
             Position = UDim2.fromOffset(35, 0), Size = UDim2.new(1, -41, 1, 0),
-            TextXAlignment = Enum.TextXAlignment.Left, Active = false,
+            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Active = false,
         })
     else
         create("UIPadding", tab.button, { PaddingLeft = UDim.new(0, 13), PaddingRight = UDim.new(0, 6) })
@@ -2470,7 +2473,8 @@ function Tab:AddSection(title: string, options: SectionOptions?)
     })
     if collapsible then
         heading.AutoButtonColor = false
-        local _, indicator = icon(heading, "chevron", self.owner.style.textColors.Muted, 16, UDim2.new(1, -19, 0, 5))
+        local _, indicator = icon(heading, "chevron", self.owner.style.textColors.Muted, 16, UDim2.new(1, -11, 0.5, 0))
+        if indicator then indicator.AnchorPoint = Vector2.new(0.5, 0.5) end
         section.indicator = indicator
         heading.Activated:Connect(function() section:SetCollapsed(not section.collapsed) end)
     end
@@ -2554,7 +2558,8 @@ local function addControlDescription(owner, row: GuiObject, label: TextLabel, wi
     help.Name = title .. " Description"
     styleButton(help, true)
     bindTooltip(owner, help, copy)
-    local parts = icon(help, "info", owner.style.textColors.Muted, 15, UDim2.fromOffset(6, 6))
+    local parts, glyph = icon(help, "info", owner.style.textColors.Muted, 15, UDim2.fromScale(0.5, 0.5))
+    if glyph then glyph.AnchorPoint = Vector2.new(0.5, 0.5) end
     for _, part in ipairs(parts or {}) do
         bindAccent(owner.style, part, function(object, color)
             if shown then tintIconPart(object, color) end
@@ -2608,8 +2613,8 @@ function Section:Row(title: string, width: number, options: ControlOptions?, sli
     end
     local label = text(row, "TextLabel", title, 15, {
         Size = UDim2.new(1, -width - 10, 0, slider and sliderHeaderHeight or controlRowHeight),
-        TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
-        TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
     })
     if width == 0 then
         label.Size = UDim2.new(1, 0, 0, 0)
@@ -2791,7 +2796,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     unusedLabel.AutomaticSize = Enum.AutomaticSize.None
     row.AutomaticSize = Enum.AutomaticSize.None
     row.ClipsDescendants = true
-    local headerHeight, pitch, maximumRows = 46, 32, 6
+    local headerHeight, optionHeight, optionGap, maximumRows = 46, 30, 2, 6
+    local pitch = optionHeight + optionGap
+    local gutter, listTop, listPadding = 8, 46, 2
+    local function listHeightFor(count: number): number
+        return math.max(1, count) * pitch - optionGap + 2 * listPadding
+    end
     row.Size = UDim2.new(1, 0, 0, headerHeight)
     local open = false
     local setOpen
@@ -2799,15 +2809,15 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     header.Position = UDim2.fromOffset(2, 3)
     styleButton(header, false)
     local nameLabel = text(header, "TextLabel", title, 15, {
-        TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Font = Enum.Font.GothamMedium,
         TextTruncate = Enum.TextTruncate.AtEnd, Active = false,
     })
     local summary = text(header, "TextLabel", "", 14, {
-        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = style.textColors.Muted,
-        TextTruncate = Enum.TextTruncate.AtEnd, Active = false,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+        TextColor3 = style.textColors.Muted, TextTruncate = Enum.TextTruncate.AtEnd, Active = false,
     })
-    local _, arrow = icon(header, "chevron", style.textColors.Muted, 16, UDim2.new(1, -26, 0.5, -8))
-    if arrow then arrow.Rotation = 0 end
+    local _, arrow = icon(header, "chevron", style.textColors.Muted, 16, UDim2.new(1, -18, 0.5, 0))
+    if arrow then arrow.AnchorPoint = Vector2.new(0.5, 0.5) end
     local description
     local showDescription = false
     if options and options.Description and options.Description ~= "" then
@@ -2821,22 +2831,24 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     round(panel, 10)
     surface(panel)
     registerGlass(panel, 0.30)
-    local searchBox = field(panel, "Search...", UDim2.new(1, -16, 0, 32))
-    searchBox.Position = UDim2.fromOffset(8, 8)
-    local listHeight = math.max(1, math.min(maximumRows, #choices)) * pitch + 4
+    local searchBox = field(panel, "Search...", UDim2.new(1, -2 * gutter, 0, 32))
+    searchBox.Position = UDim2.fromOffset(gutter, gutter)
+    local listHeight = listHeightFor(math.min(maximumRows, #choices))
     local list = create("ScrollingFrame", panel, {
-        Position = UDim2.fromOffset(8, 46), Size = UDim2.new(1, -16, 0, listHeight),
+        Position = UDim2.fromOffset(gutter, listTop), Size = UDim2.new(1, -2 * gutter, 0, listHeight),
         BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
         ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
+        VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
         ScrollBarImageColor3 = theme.line, CanvasSize = UDim2.fromOffset(0, 0),
     })
-    local layout = stack(list, 2)
-    create("UIPadding", list, {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2)})
+    stack(list, optionGap).HorizontalAlignment = Enum.HorizontalAlignment.Center
+    create("UIPadding", list, {PaddingTop = UDim.new(0, listPadding), PaddingBottom = UDim.new(0, listPadding)})
     local noResults = text(list, "TextLabel", "No matches", 13, {
-        Size = UDim2.new(1, -5, 0, 32), TextColor3 = style.textColors.Muted, Visible = false, LayoutOrder = 0,
+        Size = UDim2.new(1, -2 * listPadding, 0, optionHeight), TextColor3 = style.textColors.Muted,
+        TextYAlignment = Enum.TextYAlignment.Center, Visible = false, LayoutOrder = 0,
     })
     local footer = frame(panel, theme.rail, {
-        Position = UDim2.fromOffset(8, 50 + listHeight), Size = UDim2.new(1, -16, 0, 34),
+        Position = UDim2.fromOffset(gutter, listTop + listHeight + 4), Size = UDim2.new(1, -2 * gutter, 0, 34),
         BackgroundTransparency = 1, Visible = multiple,
     })
     local countLabel = text(footer, "TextLabel", "", 14, {
@@ -2844,7 +2856,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = style.textColors.Muted,
     })
     local clearButton, doneButton
-    local panelHeight = 46 + listHeight + (multiple and 46 or 8)
+    local panelHeight = listTop + listHeight + gutter + (multiple and 38 or 0)
     panel.Size = UDim2.new(1, -4, 0, panelHeight)
     local items = {}
     local function descriptionHeight()
@@ -2884,10 +2896,10 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             summary.Size = UDim2.new(1, -left - 38, 1, 0)
             summary.TextXAlignment = Enum.TextXAlignment.Right
         else
-            nameLabel.Position = UDim2.fromOffset(12, 3)
-            nameLabel.Size = UDim2.new(1, -48, 0, 18)
-            summary.Position = UDim2.fromOffset(12, 21)
-            summary.Size = UDim2.new(1, -48, 0, 17)
+            nameLabel.Position = UDim2.fromOffset(12, 0)
+            nameLabel.Size = UDim2.new(1, -48, 0.5, 0)
+            summary.Position = UDim2.new(0, 12, 0.5, 0)
+            summary.Size = UDim2.new(1, -48, 0.5, 0)
             summary.TextXAlignment = Enum.TextXAlignment.Left
         end
     end
@@ -2931,22 +2943,23 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     end
     for index, name in ipairs(choices) do
         local value = name
-        local control = button(list, "", UDim2.new(1, -5, 0, pitch - 2), function() selectValue(value) end)
+        local control = button(list, "", UDim2.new(1, -2 * listPadding, 0, optionHeight), function() selectValue(value) end)
         control.LayoutOrder = index
         styleButton(control, true)
         local box = frame(control, theme.rail, {
-            Position = UDim2.new(0, 9, 0.5, -8), Size = UDim2.fromOffset(16, 16),
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
+            Size = UDim2.fromOffset(16, 16), Active = false,
         })
         round(box, 4)
         local border = outline(box)
         local mark = frame(box, theme.accent, {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Active = false})
-        local tickA = frame(mark, theme.accent, {Position = UDim2.fromOffset(3, 8), Size = UDim2.fromOffset(6, 2), Rotation = 45})
-        local tickB = frame(mark, theme.accent, {Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(9, 2), Rotation = -45})
-        round(tickA, 1); round(tickB, 1)
-        bindAccent(style, tickA, function(object, color) object.BackgroundColor3 = color end)
-        bindAccent(style, tickB, function(object, color) object.BackgroundColor3 = color end)
-        local caption = text(control, "TextLabel", value, 15, {
-            Position = UDim2.fromOffset(35, 0), Size = UDim2.new(1, -45, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, Active = false,
+        local parts, glyph = icon(mark, "check", theme.accent, 13, UDim2.fromScale(0.5, 0.5))
+        if glyph then glyph.AnchorPoint = Vector2.new(0.5, 0.5) end
+        for _, part in ipairs(parts or {}) do bindAccent(style, part, tintIconPart) end
+        local caption = text(control, "TextLabel", value, 14, {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 35, 0.5, -1),
+            Size = UDim2.new(1, -45, 0, 22), TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center, Active = false,
         })
         items[value] = {button = control, box = box, border = border, mark = mark, caption = caption}
     end
@@ -2959,7 +2972,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             if visible then n += 1 end
         end
         noResults.Visible = n == 0
-        list.CanvasSize = UDim2.fromOffset(0, math.max(1, n) * pitch + 4)
+        list.CanvasSize = UDim2.fromOffset(0, listHeightFor(n))
         list.CanvasPosition = Vector2.zero
     end
     searchBox:GetPropertyChangedSignal("Text"):Connect(filter)
@@ -2973,9 +2986,11 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         if next(selected) == nil then return end
         table.clear(selected); refresh(); emit()
     end)
-    clearButton.Position = UDim2.new(1, -106, 0, 1)
+    clearButton.AnchorPoint = Vector2.new(1, 0.5)
+    clearButton.Position = UDim2.new(1, -56, 0.5, 0)
     doneButton = button(footer, "Done", UDim2.fromOffset(50, 28), function() setOpen(false) end)
-    doneButton.Position = UDim2.new(1, -50, 0, 1)
+    doneButton.AnchorPoint = Vector2.new(1, 0.5)
+    doneButton.Position = UDim2.new(1, 0, 0.5, 0)
     local closeThis
     setOpen = function(value: boolean)
         if owner.destroyed or open == value then return end
@@ -3054,7 +3069,8 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
     local value = sliderValue(initial == initial and initial or minimum, minimum, maximum, step)
     local readout = text(row, "TextLabel", "", 15, {
         Size = UDim2.fromOffset(58, sliderHeaderHeight), Position = UDim2.new(1, -58, 0, 0),
-        TextColor3 = palette.accent:Lerp(owner.style.textColors.Primary, 0.28), TextXAlignment = Enum.TextXAlignment.Right,
+        TextColor3 = palette.accent:Lerp(owner.style.textColors.Primary, 0.28),
+        TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Center,
     })
     bindAccent(owner.style, readout, function(object, color)
         object.TextColor3 = color:Lerp(owner.style.textColors.Primary, 0.28)
@@ -3063,7 +3079,10 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
         Text = "", Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, sliderHeaderHeight),
         BackgroundTransparency = 1, Selectable = false, AutoButtonColor = false,
     })
-    local track = frame(target, palette.rail, { Size = UDim2.new(1, -24, 0, 8), Position = UDim2.fromOffset(12, 11) })
+    local track = frame(target, palette.rail, {
+        AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.new(1, -24, 0, 8),
+        Position = UDim2.new(0, 12, 0.5, 0),
+    })
     round(track, 5)
     surface(track)
     local fill = frame(track, palette.accent)

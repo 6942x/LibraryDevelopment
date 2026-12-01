@@ -536,6 +536,11 @@ type WindowOptions = {
     Animations: boolean?,
     AnimationSpeed: number?,
     Notifications: NotificationSettings?,
+    SaveSettings: boolean?,
+    SettingsFolder: string?,
+    SettingsId: string?,
+    SettingsStorage: {Read: (string) -> string?, Write: (string, string) -> boolean?}?,
+    ShowLauncher: boolean?,
 }
 
 type NotificationOptions = {
@@ -552,7 +557,7 @@ type NotificationOptions = {
 
 type LabelOptions = { Color: Color3?, Accent: boolean?, RichText: boolean? }
 type TabOptions = { Columns: number?, Dock: boolean? }
-type ControlOptions = { Description: string?, Variant: string? }
+type ControlOptions = { Description: string?, Variant: string?, SaveKey: string? }
 type SectionOptions = { Collapsible: boolean?, Collapsed: boolean? }
 type ListEntry = { title: string, action: Action, subtitle: string?, glyph: string? }
 
@@ -809,6 +814,119 @@ local function installPattern(owner, name)
     end
     return true
 end
+local HttpService = game:GetService("HttpService")
+
+local function configName(value: string): string
+    local clean = value:gsub("[^%w_%-]", "_"):sub(1, 80)
+    return clean ~= "" and clean or "Graphite"
+end
+
+local function fileSettingsStorage()
+    local environment = getfenv()
+    local read, write = environment.readfile, environment.writefile
+    local make, exists = environment.makefolder, environment.isfolder
+    if type(read) ~= "function" or type(write) ~= "function" or type(make) ~= "function" or type(exists) ~= "function" then return nil end
+    return {
+        Read = read,
+        Write = function(path: string, content: string)
+            local folder = ""
+            for part in path:match("^(.*)/[^/]+$"):gmatch("[^/]+") do
+                folder = folder == "" and part or folder .. "/" .. part
+                if not exists(folder) then make(folder) end
+            end
+            write(path, content)
+        end,
+    }
+end
+
+local function makeSettingsStore(options, player)
+    if options.SaveSettings == false or not player then return nil end
+    local storage = options.SettingsStorage or fileSettingsStorage()
+    if not storage then return nil end
+    local root = configName(options.SettingsFolder or "GraphiteUI")
+    local identifier = configName(options.SettingsId or options.Id or "Default")
+    local account = root .. "/Accounts/" .. configName(player.Name) .. "_" .. tostring(player.UserId) .. "/"
+    local shared = root .. "/Shared/"
+    local function read(path)
+        local ok, copy = pcall(storage.Read, path)
+        if not ok or type(copy) ~= "string" or #copy > 262144 then return nil end
+        local decoded, data = pcall(HttpService.JSONDecode, HttpService, copy)
+        if decoded and type(data) == "table" and data.version == 1 then return data, copy end
+        return nil
+    end
+    local function write(path, data)
+        local encoded, copy = pcall(HttpService.JSONEncode, HttpService, data)
+        if not encoded or #copy > 262144 then return false end
+        local ok, result = pcall(storage.Write, path, copy)
+        return ok and result ~= false
+    end
+    local function profile(scope)
+        return (scope == "For all accounts" and shared or account) .. identifier .. ".json"
+    end
+    local scopePath = account .. "Scope/" .. identifier .. ".json"
+    local scope = read(scopePath)
+    return {
+        Scope = scope and scope.mode == "For all accounts" and "For all accounts" or "Per account",
+        Load = function(mode)
+            local path = profile(mode)
+            return read(path) or read(path .. ".bak")
+        end,
+        Save = function(mode, data)
+            local path = profile(mode)
+            local _, previous = read(path)
+            if previous then pcall(storage.Write, path .. ".bak", previous) end
+            return write(path, data)
+        end,
+        SaveScope = function(mode)
+            return write(scopePath, {version = 1, mode = mode})
+        end,
+    }
+end
+
+local function configNumber(value)
+    return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function configVector(value)
+    if type(value) == "table" and configNumber(value[1]) and configNumber(value[2]) then return Vector2.new(value[1], value[2]) end
+    return nil
+end
+
+local function configColor(value)
+    if type(value) ~= "table" or not configNumber(value[1]) or not configNumber(value[2]) or not configNumber(value[3]) then return nil end
+    return Color3.new(math.clamp(value[1], 0, 1), math.clamp(value[2], 0, 1), math.clamp(value[3], 0, 1))
+end
+
+local function packColor(value)
+    return value and {value.R, value.G, value.B} or nil
+end
+
+local function packVector(value)
+    return value and {value.X, value.Y} or nil
+end
+
+local function trackConfig(owner, options, handle, kind)
+    local key = options and options.SaveKey
+    if not owner.settingsStore or type(key) ~= "string" or key == "" or #key > 100 or owner.savedControls[key] then return end
+    local function read()
+        local value = handle.Get()
+        return kind == "Color3" and packColor(value) or value
+    end
+    local default = read()
+    local function apply(value)
+        if kind == "Color3" then
+            handle.Set(configColor(value) or configColor(default), false)
+        else
+            handle.Set(type(value) == kind and value or default, false)
+        end
+    end
+    owner.savedControls[key] = {Read = read, Apply = apply}
+    if owner.loadedValues[key] ~= nil then
+        task.defer(function()
+            if not owner.destroyed and owner.loadedValues[key] ~= nil then apply(owner.loadedValues[key]) end
+        end)
+    end
+end
 
 local function tooltipPosition(pointer: Vector2, bounds: Vector2, size: Vector2): (number, number)
     local gap, margin = 12, 5
@@ -901,12 +1019,12 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         tabs = {}, dockedTabs = {}, records = {}, connections = {}, notices = {}, active = nil, destroyed = false,
         style = style, notificationSettings = notificationSettings, noticeMargin = margin, noticeSerial = 0, resultRows = {}, visibleResults = 0,
         windowPosition = settings.WindowPosition or UDim2.fromScale(0.5, 0.5),
-        initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(850, 530),
+        initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(840, 510),
         minSize = settings.MinSize or Vector2.new(390, 300),
         maxSize = settings.MaxSize or Vector2.new(1280, 900),
         resizable = settings.Resizable ~= false,
         maximized = false, navigationHidden = false, descriptionsVisible = false,
-        uiScale = 1,
+        uiScale = 1, launcherEnabled = settings.ShowLauncher ~= false,
         mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled, toggleKeys = toggleKeys,
     }, Window)
     local existing = parent:FindFirstChild(guiName)
@@ -979,7 +1097,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         self.pointerDrag = {input=input, update=function(x,y)
             self.manualOrigin = origin + Vector2.new(x-start.X,y-start.Y)
             self:FitWindow()
-        end}
+        end, finish = function() self:QueueSave() end}
     end)
     local headerActions = {
         { name = "ToggleDescriptions", glyph = "info", hint = "Show or hide control descriptions", action = function() self:SetDescriptionsVisible(not self.descriptionsVisible) end },
@@ -1080,6 +1198,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         self.pointerDrag = { input = input, finish = function()
             held = false
             updateGrip()
+            self:QueueSave()
         end, update = function(x: number, y: number)
             self.preferredSize = Vector2.new(
                 bounded(size.X + (x - start.X) / self.uiScale, size.X, math.min(self.minSize.X, self.maxSize.X), self.maxSize.X),
@@ -1113,7 +1232,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
             moved = true
             self:PositionLauncher(center + delta)
         end, finish = function()
-            if not self.destroyed and drag.released and not moved then self:SetOpen(true) end
+            if self.destroyed then return end
+            if moved then self:QueueSave()
+            elseif drag.released then self:SetOpen(true) end
         end}
         self.pointerDrag = drag
     end)
@@ -1251,7 +1372,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local compact = self.mobile or width < 650
         local narrow = width < 460
         local navigationHidden = self.navigationHidden
-        local stacked = self.mobile or width - ((compact or navigationHidden) and 0 or 180) < 710
+        local stacked = self.mobile or width - ((compact or navigationHidden) and 0 or 180) < 650
         if self.compact == compact and self.narrow == narrow and self.stacked == stacked and not force then return end
         self.compact, self.narrow, self.stacked = compact, narrow, stacked
         self:CloseDropdown()
@@ -1356,8 +1477,14 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         table.clear(pressedKeys)
         self:ReleasePointer()
     end))
+    if UserInputService.TouchEnabled then
+        table.insert(self.connections, UserInputService.TouchTap:Connect(function(positions, processed)
+            if not processed and #positions == 2 and not self.launcherEnabled and not self.isOpen then self:SetOpen(true) end
+        end))
+    end
     self.gui.Destroying:Connect(function()
         if self.destroyed then return end
+        self:FlushSettings()
         self.pointerDrag = nil
         self.destroyed = true
         for target in pairs(runningTweens) do
@@ -1445,6 +1572,8 @@ end
 function Window:SetTabBarVisible(visible: boolean)
     if self.destroyed or self.navigationHidden ~= visible then return end
     self.navigationHidden = not visible
+    self:QueueSave()
+    if self.navigationToggle then self.navigationToggle.Set(visible, true) end
     tintIcon(self.navigationIcon, self.navigationHidden and self.style.theme.accent or self.style.textColors.Muted)
     self:Resize(true)
 end
@@ -1453,6 +1582,8 @@ function Window:SetDescriptionsVisible(visible: boolean)
     if self.destroyed or self.descriptionsVisible == visible then return end
     self:CloseDropdown()
     self.descriptionsVisible = visible
+    self:QueueSave()
+    if self.descriptionsToggle then self.descriptionsToggle.Set(visible, true) end
     tintIcon(self.descriptionIcon, visible and self.style.theme.accent or self.style.textColors.Muted)
     for _, record in ipairs(self.records) do
         if record.setDescription then record.setDescription(visible) end
@@ -1475,11 +1606,13 @@ function Window:SetSize(size: Vector2)
         bounded(size.Y, self.initialSize.Y, math.min(minSize.Y, maxSize.Y), maxSize.Y)
     )
     self:SetMaximized(false)
+    self:QueueSave()
 end
 
 function Window:SetUIScale(value: number)
     if self.destroyed then return end
     self.uiScale = bounded(value, 1, 0.25, 1)
+    self:QueueSave()
     if self.isOpen then animate(self.openScale, 0, {Scale = self.uiScale}) end
     self:FitWindow()
 end
@@ -1493,6 +1626,124 @@ end
 function Window:SetToggleKey(key: Enum.KeyCode)
     table.clear(self.toggleKeys)
     table.insert(self.toggleKeys, key)
+    self:QueueSave()
+end
+
+
+function Window:SnapshotSettings()
+    local values = table.clone(self.loadedValues)
+    for key, control in pairs(self.savedControls) do values[key] = control.Read() end
+    local keys = {}
+    for index, key in ipairs(self.toggleKeys) do keys[index] = key.Name end
+    return {version = 1, values = values, ui = {
+        size = packVector(self.preferredSize), origin = packVector(self.manualOrigin), launcher = packVector(self.launcherCenter),
+        scale = self.uiScale, showLauncher = self.launcherEnabled, toggleKeys = keys,
+        animations = self.style.animations, speed = self.style.animationSpeed, radius = self.style.cornerRadius,
+        palette = self.paletteName, accent = packColor(self.style.theme.accent), surface = packColor(self.surfaceTint),
+        pattern = self.patternName, glass = self.glassStrength, patternMotion = self.patternMotion ~= false,
+        notification = self.notificationPosition, showTabBar = not self.navigationHidden, descriptions = self.descriptionsVisible,
+    }}
+end
+
+function Window:FlushSettings()
+    if not self.settingsStore or not self.settingsDirty or self.applyingSettings then return true end
+    if self.saveThread then task.cancel(self.saveThread); self.saveThread = nil end
+    local saved = self.settingsStore.Save(self.settingsScope, self:SnapshotSettings())
+    self.settingsDirty = not saved
+    if self.settingsStatus then self.settingsStatus.Text = saved and "Changes saved automatically." or "Could not write settings to storage." end
+    return saved
+end
+
+function Window:QueueSave()
+    if not self.settingsStore or self.applyingSettings or self.destroyed then return end
+    self.settingsDirty = true
+    self.saveAt = os.clock() + 0.35
+    if self.saveThread then return end
+    local function flushWhenIdle()
+        self.saveThread = nil
+        if self.destroyed then return end
+        local delay = self.saveAt - os.clock()
+        if delay > 0 then self.saveThread = task.delay(delay, flushWhenIdle) else self:FlushSettings() end
+    end
+    self.saveThread = task.delay(0.35, flushWhenIdle)
+end
+
+function Window:ApplySettings(profile)
+    self.applyingSettings = true
+    self.loadedValues = type(profile.values) == "table" and profile.values or {}
+    local defaults = self.settingsDefaults.ui
+    local ui = type(profile.ui) == "table" and profile.ui or {}
+    local function bool(key)
+        local value = ui[key]
+        if type(value) == "boolean" then return value end
+        return defaults[key]
+    end
+    local function number(key)
+        local value = ui[key]
+        return configNumber(value) and value or defaults[key]
+    end
+    self:SetAnimations(bool("animations"))
+    self:SetAnimationSpeed(number("speed"))
+    self:SetCornerRadius(number("radius"))
+    self:SetLauncherVisible(bool("showLauncher"))
+    self:SetTabBarVisible(bool("showTabBar"))
+    self:SetDescriptionsVisible(bool("descriptions"))
+    self:SetPatternMotion(bool("patternMotion"))
+    if type(ui.palette) ~= "string" or not self:SetPalette(ui.palette) then
+        self.paletteName, self.surfaceTint = nil, nil
+        setPalette(self, self.settingsBaseTheme)
+        self.themeSelector.Set("Graphite", true)
+        self.surfacePicker.Set(self.style.theme.background)
+    end
+    local tint = configColor(ui.surface)
+    if tint then self:SetSurfaceColor(tint) end
+    local accent = configColor(ui.accent)
+    if accent then self:SetAccentColor(accent) end
+    if type(ui.pattern) ~= "string" or not self:SetPattern(ui.pattern) then self:SetPattern(defaults.pattern) end
+    self:SetGlassStrength(number("glass"))
+    if type(ui.notification) ~= "string" or not self:SetNotificationPosition(ui.notification) then
+        self:SetNotificationPosition(defaults.notification)
+    end
+    local keys = {}
+    local storedKeys = type(ui.toggleKeys) == "table" and ui.toggleKeys or defaults.toggleKeys
+    for _, key in ipairs(Enum.KeyCode:GetEnumItems()) do
+        if key ~= Enum.KeyCode.Unknown and table.find(storedKeys, key.Name) then
+            keys[table.find(storedKeys, key.Name)] = key
+        end
+    end
+    local validKeys = {}
+    for index = 1, #storedKeys do if keys[index] then table.insert(validKeys, keys[index]) end end
+    if #validKeys == 0 then validKeys = table.clone(self.settingsDefaultKeys) end
+    table.clear(self.toggleKeys)
+    for _, key in ipairs(validKeys) do table.insert(self.toggleKeys, key) end
+    self:SetUIScale(number("scale"))
+    self.manualOrigin = configVector(ui.origin)
+    self.launcherCenter = configVector(ui.launcher)
+    self:SetSize(configVector(ui.size) or configVector(defaults.size))
+    self.syncSettingControls()
+    for key, control in pairs(self.savedControls) do
+        local ok, reason = pcall(control.Apply, self.loadedValues[key])
+        if not ok then warn("[Graphite] Could not apply setting " .. key .. ": " .. tostring(reason)) end
+    end
+    self.applyingSettings = false
+end
+
+function Window:SetSettingsScope(scope: string)
+    if not self.settingsStore or scope == self.settingsScope then return end
+    if scope ~= "Per account" and scope ~= "For all accounts" then return end
+    if not self:FlushSettings() or not self.settingsStore.SaveScope(scope) then
+        self.scopeSelector.Set(self.settingsScope, true)
+        self.settingsStatus.Text = "Could not change where settings are saved."
+        return
+    end
+    self.settingsScope = scope
+    local profile = self.settingsStore.Load(scope)
+    if profile then
+        self:ApplySettings(profile)
+        self.settingsStatus.Text = "Saved settings loaded."
+    else
+        self:QueueSave()
+    end
 end
 
 function Window:RequestClose()
@@ -1522,25 +1773,35 @@ function Window:SetOpen(visible: boolean)
         self:ReleasePointer()
         if self.bindCapture then local callback=self.bindCapture; self.bindCapture=nil; callback(nil) end
         self:CloseModal(true)
-        self.launcher.Visible = true
+        self.launcher.Visible = self.launcherEnabled
         animate(self.openScale, 0.18, {Scale = self.uiScale * 0.94}, Enum.EasingStyle.Quad, function()
             if not self.destroyed and self.openToken == token then self.shell.Visible = false end
         end)
     end
 end
 
+function Window:SetLauncherVisible(enabled: boolean)
+    self.launcherEnabled = enabled == true
+    if self.launcherToggle then self.launcherToggle.Set(self.launcherEnabled, true) end
+    self.launcher.Visible = self.launcherEnabled and not self.isOpen
+    self:QueueSave()
+end
+
 function Window:SetAnimations(enabled: boolean)
     self.style.animations = enabled == true
+    self:QueueSave()
 end
 
 function Window:SetAnimationSpeed(speed: number)
     self.style.animationSpeed = bounded(speed, 1, 0.25, 4)
+    self:QueueSave()
 end
 
 function Window:SetCornerRadius(radius: number)
     if self.destroyed then return end
     local style = self.style
     style.cornerRadius = bounded(radius, style.cornerRadius, 0, 24)
+    self:QueueSave()
     if self.updateGripShape then self.updateGripShape() end
     if self.patternRoot then
         local inset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
@@ -1561,6 +1822,7 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
     if style.textColors.NavigationActive == theme.accent then style.textColors.NavigationActive = color end
     if style.textColors.NotificationTitle == theme.accent then style.textColors.NotificationTitle = color end
     theme.accent = color
+    self:QueueSave()
     if self.accentPicker then self.accentPicker.Set(color) end
     if self.descriptionsVisible then tintIcon(self.descriptionIcon, color) end
     if self.navigationHidden then tintIcon(self.navigationIcon, color) end
@@ -1594,9 +1856,10 @@ end
 function Window:SetPalette(name: string)
     if self.destroyed or not themePresets[name] then return false end
     local preset = themePresets[name]
-    self.surfaceTint = preset.background
+    self.paletteName = name
+    self.surfaceTint = nil
     setPalette(self, preset)
-    if self.surfacePicker then self.surfacePicker.Set(self.surfaceTint) end
+    if self.surfacePicker then self.surfacePicker.Set(preset.background) end
     if self.themeSelector then self.themeSelector.Set(name, true) end
     return true
 end
@@ -1604,6 +1867,7 @@ end
 function Window:SetGlassStrength(value: number)
     if self.destroyed then return end
     self.glassStrength = bounded(value, 0.85, 0, 1)
+    self:QueueSave()
     self.style.glassAmount = self.patternName == "Solid" and 0 or self.glassStrength
     for object, refresh in pairs(self.style.glassBindings) do
         if object.Parent then refresh() end
@@ -1620,6 +1884,7 @@ end
 
 function Window:SetPatternMotion(enabled: boolean)
     self.patternMotion = enabled == true
+    self:QueueSave()
 end
 
 function Window:SetSurfaceColor(color: Color3)
@@ -1642,6 +1907,8 @@ function Window:SetNotificationPosition(position: NotificationPosition)
     local anchor = positions[position]
     if not anchor then return false end
     local margin = self.noticeMargin
+    self.notificationPosition = position
+    self:QueueSave()
     self.notifications.AnchorPoint = anchor
     self.notifications.Position = UDim2.new(
         anchor.X, math.max(0, margin.X) * (1 - 2 * anchor.X),
@@ -2092,18 +2359,18 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     })
     create("UIPadding", tab.page, { PaddingBottom = UDim.new(0, 14) })
     tab.grid = grid
-    stack(grid, 16)
+    stack(grid, 12)
     tab.columns = frame(grid, palette.background, {
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })
-    stack(tab.columns, 16).FillDirection = Enum.FillDirection.Horizontal
+    stack(tab.columns, 12).FillDirection = Enum.FillDirection.Horizontal
     tab.columnFrames = {}
     for index = 1, 2 do
         local column = frame(tab.columns, palette.background, {
-            Size = UDim2.new(0.5, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1, LayoutOrder = index,
         })
-        stack(column, 16)
+        stack(column, 12)
         tab.columnFrames[index] = column
     end
     table.insert(self.tabs, tab)
@@ -2112,13 +2379,16 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     return tab
 end
 
-local cardInset = 12
-local controlRowHeight = 48
-local sliderHeaderHeight = 32
-local sliderRowHeight = 66
+local cardInset = 10
+local cardPadding = 10
+local cardGap = 3
+local controlInset = 4
+local controlRowHeight = 44
+local sliderHeaderHeight = 28
+local sliderRowHeight = 58
 local function centerControl(control: GuiObject, headerHeight: number?)
     control.AnchorPoint = Vector2.new(1, 0.5)
-    control.Position = UDim2.new(1, -1, 0, (headerHeight or controlRowHeight) / 2)
+    control.Position = UDim2.new(1, -controlInset, 0, (headerHeight or controlRowHeight) / 2)
 end
 
 function Tab:AddSection(title: string, options: SectionOptions?)
@@ -2131,10 +2401,10 @@ function Tab:AddSection(title: string, options: SectionOptions?)
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = order, BackgroundTransparency = 1,
     })
-    stack(section.container, 6)
+    stack(section.container, 4)
     local collapsible = settings.Collapsible ~= false
     local heading = text(section.container, collapsible and "TextButton" or "TextLabel", "", 14, {
-        Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1,
+        Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1,
     })
     text(heading, "TextLabel", title, 14, {
         Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, collapsible and -26 or -4, 1, 0),
@@ -2149,14 +2419,14 @@ function Tab:AddSection(title: string, options: SectionOptions?)
     section.card = frame(section.container, palette.card, {
         Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 2,
     })
-    round(section.card, 12)
+    round(section.card, 10)
     surface(section.card)
     registerGlass(section.card, 0.74)
     section.content = frame(section.card, palette.card, {
-        Position = UDim2.fromOffset(cardInset, 12), Size = UDim2.new(1, -2 * cardInset, 0, 0),
+        Position = UDim2.fromOffset(cardInset, cardPadding), Size = UDim2.new(1, -2 * cardInset, 0, 0),
         BackgroundTransparency = 1,
     })
-    local contentLayout = stack(section.content, 4)
+    local contentLayout = stack(section.content, cardGap)
     local function fitCard()
         local h, count = 0, 0
         for _, child in ipairs(section.content:GetChildren()) do
@@ -2165,10 +2435,10 @@ function Tab:AddSection(title: string, options: SectionOptions?)
                 count += 1
             end
         end
-        h += math.max(0, count - 1) * 4
-        if section.expandedHeight == h + 24 then return end
+        h += math.max(0, count - 1) * cardGap
+        if section.expandedHeight == h + 2 * cardPadding then return end
         section.content.Size = UDim2.new(1, -2 * cardInset, 0, h)
-        section.expandedHeight = h + 24
+        section.expandedHeight = h + 2 * cardPadding
         if not section.collapsed then
             if section.expanding then
                 -- Content may change mid-transition; retarget from its current height.
@@ -2328,8 +2598,9 @@ end
 function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) -> (), options: ControlOptions?)
     local palette = self.tab.owner.style.theme
     local row = self:Row(title, 56, options)
+    local owner = self.tab.owner
     local value = initial
-    local update
+    local update, set
     local control = create("TextButton", row, {
         Name = "ToggleRow", Text = "", Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1, BackgroundColor3 = palette.control, BorderSizePixel = 0,
@@ -2337,9 +2608,7 @@ function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) ->
     })
     round(control, 7)
     control.Activated:Connect(function()
-        value = not value
-        update(true)
-        onChanged(value)
+        set(not value)
     end)
     -- Keep title readable above the transparent click surface; the help button has its own hit target.
     for _, child in ipairs(row:GetChildren()) do
@@ -2347,50 +2616,47 @@ function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) ->
         if child:IsA("TextButton") and child ~= control then child.ZIndex = 3 end
     end
     local track = frame(control, palette.control, {
-        Size = UDim2.fromOffset(38, 22), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0, controlRowHeight / 2),
+        Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -controlInset, 0, controlRowHeight / 2),
         Active = false,
     })
     round(track, 12)
     polish(track, 1, 0.68)
     local trackStroke = outline(track)
     local hovering = false
-    control.MouseEnter:Connect(function()
-        hovering = true
-        animate(control, 0.16, {BackgroundTransparency = 0.76})
-        animate(trackStroke, 0.16, {Color = palette.accent, Transparency = 0.12})
-    end)
-    control.MouseLeave:Connect(function()
-        hovering = false
-        animate(control, 0.18, {BackgroundTransparency = 1})
-        animate(trackStroke, 0.18, {Color = value and palette.accent or palette.line, Transparency = 0.22})
-    end)
-    bindAccent(self.tab.owner.style, track, function()
-        animate(track, 0, {BackgroundColor3 = value and palette.accent or palette.control})
-        animate(trackStroke, 0, {Color = (value or hovering) and palette.accent or palette.line})
-    end)
-    local thumb = frame(track, palette.text, { Size = UDim2.fromOffset(16, 16) })
+    local thumb = frame(track, palette.text, { Size = UDim2.fromOffset(14, 14) })
     round(thumb, 9)
     polish(thumb, 1, 0.76)
     update = function(animated: boolean)
-        local trackColor = value and palette.accent or palette.control
-        local thumbColor = palette.text
-        local thumbPosition = UDim2.fromOffset(value and 19 or 3, 3)
-        animate(trackStroke, animated and 0.18 or 0, {Color = value and palette.accent or palette.line})
-        if animated then
-            animate(track, 0.22, { BackgroundColor3 = trackColor })
-            animate(thumb, 0.22, { BackgroundColor3 = thumbColor, Position = thumbPosition })
-        else
-            track.BackgroundColor3 = trackColor
-            thumb.BackgroundColor3 = thumbColor
-            thumb.Position = thumbPosition
+        local duration = animated and 0.18 or 0
+        animate(trackStroke, duration, {
+            Color = (hovering or value) and palette.accent or palette.line,
+            Transparency = hovering and 0.12 or 0.22,
+        })
+        animate(control, duration, {BackgroundTransparency = hovering and 0.76 or 1})
+        animate(track, duration, {BackgroundColor3 = value and palette.accent or palette.control})
+        animate(thumb, duration, {Position = UDim2.fromOffset(value and 19 or 3, 3)})
+    end
+    control.MouseEnter:Connect(function() hovering = true; update(true) end)
+    control.MouseLeave:Connect(function() hovering = false; update(true) end)
+    bindAccent(owner.style, track, function() update(false) end)
+    set = function(nextValue: boolean, silent: boolean?)
+        if type(nextValue) ~= "boolean" or nextValue == value then return end
+        value = nextValue
+        update(not silent)
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
+            onChanged(value)
         end
     end
     update(false)
+    local handle = {Get = function() return value end, Set = set}
+    trackConfig(owner, options, handle, "boolean")
+    return handle
 end
 
 function Section:Button(title: string, caption: string, action: Action, options: ControlOptions?)
     local row = self:Row(title, 116, options)
-    local element = button(row, caption, UDim2.fromOffset(112, 34), action)
+    local element = button(row, caption, UDim2.fromOffset(110, 30), action)
     centerControl(element)
     styleButton(element, false, options and options.Variant)
     return element
@@ -2398,16 +2664,24 @@ end
 
 function Section:Input(title: string, initial: string, onChanged: (string) -> (), options: ControlOptions?)
     local row = self:Row(title, 146, options)
-    local control = field(row, title, UDim2.fromOffset(142, 34))
+    local owner = self.tab.owner
+    local control = field(row, title, UDim2.fromOffset(140, 30))
     centerControl(control)
     control.Text = initial
     local value = initial
-    control.FocusLost:Connect(function()
-        if control.Text ~= value then
-            value = control.Text
+    local function set(nextValue: string, silent: boolean?)
+        if type(nextValue) ~= "string" or nextValue == value then return end
+        value = nextValue
+        control.Text = nextValue
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
             onChanged(value)
         end
-    end)
+    end
+    control.FocusLost:Connect(function() set(control.Text) end)
+    local handle = {Get = function() return value end, Set = set}
+    trackConfig(owner, options, handle, "string")
+    return handle
 end
 
 -- Inline selectors: single and multiple selection share the same layout and API.
@@ -2457,7 +2731,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     unusedLabel.AutomaticSize = Enum.AutomaticSize.None
     row.AutomaticSize = Enum.AutomaticSize.None
     row.ClipsDescendants = true
-    local headerHeight, pitch, maximumRows = 52, 36, 6
+    local headerHeight, pitch, maximumRows = 46, 32, 6
     row.Size = UDim2.new(1, 0, 0, headerHeight)
     local open = false
     local setOpen
@@ -2551,9 +2825,9 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             summary.TextXAlignment = Enum.TextXAlignment.Right
         else
             nameLabel.Position = UDim2.fromOffset(12, 3)
-            nameLabel.Size = UDim2.new(1, -48, 0, 20)
-            summary.Position = UDim2.fromOffset(12, 23)
-            summary.Size = UDim2.new(1, -48, 0, 19)
+            nameLabel.Size = UDim2.new(1, -48, 0, 18)
+            summary.Position = UDim2.fromOffset(12, 21)
+            summary.Size = UDim2.new(1, -48, 0, 17)
             summary.TextXAlignment = Enum.TextXAlignment.Left
         end
     end
@@ -2578,6 +2852,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         countLabel.Text = tostring(#listNames) .. " selected"
     end
     local function emit()
+        if options and options.SaveKey then owner:QueueSave() end
         if onChanged then onChanged(snapshot()) end
     end
     local function selectValue(value)
@@ -2679,7 +2954,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     -- Keep the original button's own hover binding; selected marks update on accent changes.
     bindAccent(style, panel, function() refresh() end)
     placeHeader(); refresh(); filter(); fit(false)
-    return {
+    local handle = {
         Get = snapshot,
         Set = function(value, silent)
             assign(value); refresh(); if not silent then emit() end
@@ -2690,6 +2965,8 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         end,
         SetOpen = setOpen,
     }
+    trackConfig(owner, options, handle, multiple and "table" or "string")
+    return handle
 end
 
 function Section:Dropdown(title: string, values: {string}, initial: string, onChanged: (string) -> (), options: ControlOptions?)
@@ -2721,7 +2998,7 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
         object.TextColor3 = color:Lerp(owner.style.textColors.Primary, 0.28)
     end)
     local target = create("TextButton", row, {
-        Text = "", Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 32),
+        Text = "", Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, sliderHeaderHeight),
         BackgroundTransparency = 1, Selectable = false, AutoButtonColor = false,
     })
     local track = frame(target, palette.rail, { Size = UDim2.new(1, -24, 0, 8), Position = UDim2.fromOffset(12, 11) })
@@ -2750,12 +3027,16 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
         end
         readout.Text = string.format("%.6g", value)
     end
-    local function set(nextValue: number, animated: boolean?)
+    local function set(nextValue: number, animated: boolean?, silent: boolean?)
+        if not configNumber(nextValue) then return end
         nextValue = sliderValue(nextValue, minimum, maximum, step)
         if value == nextValue then return end
         value = nextValue
         redraw(animated)
-        onChanged(value)
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
+            onChanged(value)
+        end
     end
     local dragX, dragWidth
     local function move(screenX: number)
@@ -2779,7 +3060,9 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
         move(input.Position.X)
     end)
     redraw()
-    return {Get = function() return value end, Set = function(nextValue) set(nextValue, true) end}
+    local handle = {Get = function() return value end, Set = function(nextValue, silent) set(nextValue, not silent, silent) end}
+    trackConfig(owner, options, handle, "number")
+    return handle
 end
 
 
@@ -3016,30 +3299,34 @@ function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3)
     local row = self:Row(title, 46, options)
     local color = initial
     local swatch
-    local target = button(row, "", UDim2.fromOffset(44, 44), function()
+    local function set(nextColor: Color3, silent: boolean?)
+        if typeof(nextColor) ~= "Color3" or color == nextColor then return end
+        color = nextColor
+        swatch.BackgroundColor3 = color
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
+            onChanged(color)
+        end
+    end
+    local target = button(row, "", UDim2.fromOffset(40, 40), function()
         owner:CloseModal(true)
         owner.panel.Visible = false
         if not owner.showColorPicker then owner.showColorPicker = makeColorPicker(owner) end
         owner.modal.Visible = true
-        owner.showColorPicker(title, color, function(nextColor)
-            color = nextColor
-            swatch.BackgroundColor3 = color
-            onChanged(color)
-        end)
+        owner.showColorPicker(title, color, set)
     end, true)
     target.BackgroundTransparency = 1
     centerControl(target)
     styleButton(target, true)
     swatch = frame(target, color, {
-        Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(10, 10),
+        Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(9, 9),
     })
     circle(swatch)
     swatch:SetAttribute("CustomColor", true)
     outline(swatch)
-    return { Set = function(nextColor: Color3)
-        color = nextColor
-        swatch.BackgroundColor3 = nextColor
-    end }
+    local handle = {Get = function() return color end, Set = function(nextColor, silent) set(nextColor, silent ~= false) end}
+    trackConfig(owner, options, handle, "Color3")
+    return handle
 end
 
 -- A reusable, ordered list with direct manipulation and keyboard-friendly arrows.
@@ -3262,8 +3549,8 @@ function Library:CreateWindow(options: WindowOptions?)
     end)
     patterns:Label("Choose a background without changing your accent or interface colors.")
     local glass = themes:AddSection("Glass and motion", {Collapsible=false})
-    glass:Slider("Glass strength",0,100,5,85,function(value) window:SetGlassStrength(value/100) end)
-    glass:Toggle("Animate background",true,function(value) window:SetPatternMotion(value) end)
+    local glassSlider = glass:Slider("Glass strength",0,100,5,85,function(value) window:SetGlassStrength(value/100) end)
+    local motionToggle = glass:Toggle("Animate background",true,function(value) window:SetPatternMotion(value) end)
     glass:Label("Higher glass strength reveals more of the pattern through cards and buttons. Solid backgrounds remain opaque.")
     local settingsTab = window:AddTab("Settings", "settings", {Dock=true})
     local ui = settingsTab:AddSection("UI", {Collapsible=false})
@@ -3282,12 +3569,60 @@ function Library:CreateWindow(options: WindowOptions?)
             bindButton.Text=window.toggleKeys[1].Name
         end
     end)
-    ui:Toggle("Animations",window.style.animations,function(value) window:SetAnimations(value) end)
-    ui:Slider("Animation speed",0.25,2.5,0.25,window.style.animationSpeed,function(value) window:SetAnimationSpeed(value) end)
+    local animationToggle = ui:Toggle("Animations",window.style.animations,function(value) window:SetAnimations(value) end)
+    local speedSlider = ui:Slider("Animation speed",0.25,4,0.25,window.style.animationSpeed,function(value) window:SetAnimationSpeed(value) end)
+    local launcherToggle = ui:Toggle("Show floating button", window.launcherEnabled, function(value)
+        window:SetLauncherVisible(value)
+    end, {Description = "Shows the draggable reopen button when minimized. Without it, use your shortcut or a two-finger tap."})
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
+    local display = settingsTab:AddSection("Display")
+    local descriptionsToggle = display:Toggle("Descriptions", window.descriptionsVisible, function(value) window:SetDescriptionsVisible(value) end)
+    local navigationToggle = display:Toggle("Show tab bar", not window.navigationHidden, function(value) window:SetTabBarVisible(value) end)
+    local noticeSelector = display:Dropdown("Notification position", {
+        "TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight",
+    }, window.notificationPosition, function(value) window:SetNotificationPosition(value) end)
     local colors = settingsTab:AddSection("Appearance")
+    local radiusSlider = colors:Slider("Corner radius", 0, 24, 1, window.style.cornerRadius, function(value) window:SetCornerRadius(value) end)
     window.accentPicker = colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
     window.surfacePicker = colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
+    window.launcherToggle = launcherToggle
+    window.descriptionsToggle = descriptionsToggle
+    window.navigationToggle = navigationToggle
+    window.settingsStore = makeSettingsStore(settings, Players.LocalPlayer)
+    window.savedControls, window.loadedValues = {}, {}
+    local storage = settingsTab:AddSection("Saving", {Collapsible = false})
+    if window.settingsStore then
+        window.settingsScope = window.settingsStore.Scope
+        window.settingsBaseTheme = table.clone(window.style.theme)
+        window.settingsDefaultKeys = table.clone(window.toggleKeys)
+        window.settingsDefaults = window:SnapshotSettings()
+        window.syncSettingControls = function()
+            launcherToggle.Set(window.launcherEnabled, true)
+            descriptionsToggle.Set(window.descriptionsVisible, true)
+            navigationToggle.Set(not window.navigationHidden, true)
+            noticeSelector.Set(window.notificationPosition, true)
+            radiusSlider.Set(window.style.cornerRadius, true)
+            animationToggle.Set(window.style.animations, true)
+            motionToggle.Set(window.patternMotion ~= false, true)
+            speedSlider.Set(window.style.animationSpeed, true)
+            scaleSlider.Set(window.uiScale, true)
+            glassSlider.Set(window.glassStrength * 100, true)
+            bindButton.Text = window.toggleKeys[1].Name
+        end
+        window.scopeSelector = storage:Dropdown("Save scope", {"Per account", "For all accounts"}, window.settingsScope, function(scope)
+            window:SetSettingsScope(scope)
+        end)
+        window.settingsStatus = storage:Label("Changes save automatically.")
+        local profile = window.settingsStore.Load(window.settingsScope)
+        if profile then
+            window:ApplySettings(profile)
+            window.settingsStatus.Text = "Saved settings loaded."
+        else
+            window:QueueSave()
+        end
+    else
+        storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")
+    end
     return window
 end
 

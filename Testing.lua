@@ -687,6 +687,7 @@ local function setPalette(owner, colors)
     end
     owner:SetAccentColor(nextAccent, theme.accentSurface)
     if owner.patternShade then owner.patternShade.BackgroundColor3 = theme.background end
+    for _, edge in ipairs(owner.patternEdges) do edge.BackgroundColor3 = theme.background end
     if owner.refreshPatternPalette then owner.refreshPatternPalette() end
 end
 
@@ -1164,6 +1165,31 @@ end
 local pageScrollInset = 10
 local pageContentInset = 8
 
+local function patternCornerInset(radius: number): number
+    return math.ceil(radius * (1 - 1 / math.sqrt(2)))
+end
+
+local function makePatternEdges(parent: GuiObject, color: Color3)
+    local size = 12
+    local fade = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.27, 0.24),
+        NumberSequenceKeypoint.new(0.65, 0.78), NumberSequenceKeypoint.new(1, 1),
+    })
+    local sides = {
+        {UDim2.fromOffset(0, 0), UDim2.new(0, size, 1, 0), 0},
+        {UDim2.new(1, -size, 0, 0), UDim2.new(0, size, 1, 0), 180},
+        {UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, size), 90},
+        {UDim2.new(0, 0, 1, -size), UDim2.new(1, 0, 0, size), 270},
+    }
+    local edges = table.create(#sides)
+    for index, side in ipairs(sides) do
+        local part = frame(parent, color, {Position = side[1], Size = side[2], Active = false, ZIndex = 4})
+        create("UIGradient", part, {Rotation = side[3], Transparency = fade})
+        edges[index] = part
+    end
+    return edges
+end
+
 local function resizeGripSpan(edge: number, radius: number, y: number): (number, number)
     local dy = edge - y
     local start = edge - math.sqrt(math.max(0, edge * edge - dy * dy))
@@ -1260,9 +1286,10 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Position = self.windowPosition, ClipsDescendants = true, Visible = false,
     })
     local shellCorner = round(self.shell, 16)
-    surface(self.shell)
+    self.shellGradient = polish(self.shell, 1, 0.84)
+    outline(self.shell)
     self.openScale = create("UIScale", self.shell, { Scale = self.uiScale })
-    local patternInset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
+    local patternInset = patternCornerInset(shellCorner.CornerRadius.Offset)
     self.backgroundIntensity = 0.85
     self.glassStrength = 0.85
     self.patternName = "Solid"
@@ -1274,6 +1301,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self.patternShade = frame(self.patternRoot, palette.background, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = self.backgroundIntensity, Active = false, ZIndex = 3,
     })
+    self.patternEdges = makePatternEdges(self.patternRoot, palette.background)
 
     local top = frame(self.shell, palette.rail, {
         Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, ZIndex = 3,
@@ -2201,7 +2229,7 @@ function Window:SetCornerRadius(radius: number)
     style.cornerRadius = bounded(radius, style.cornerRadius, 0, 24)
     self:QueueSave()
     if self.patternRoot then
-        local inset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
+        local inset = patternCornerInset(math.round(16 * style.cornerRadius / 12))
         self.patternRoot.Position = UDim2.fromOffset(inset, inset)
         self.patternRoot.Size = UDim2.new(1,-2*inset,1,-2*inset)
     end
@@ -2281,7 +2309,9 @@ function Window:SetGlassStrength(value: number)
     if self.destroyed then return end
     self.glassStrength = bounded(value, 0.85, 0, 1)
     self:QueueSave()
-    self.style.glassAmount = (self.patternName == "Solid" or self.backgroundIntensity == 0) and 0 or self.glassStrength
+    local textured = self.patternName ~= "Solid" and self.backgroundIntensity > 0
+    self.shellGradient.Enabled = not textured
+    self.style.glassAmount = textured and self.glassStrength or 0
     self:RefreshNavigationSurface()
     for _, tab in ipairs(self.tabs) do self:PaintTabSurface(tab, 0) end
     for object, refresh in pairs(self.style.glassBindings) do

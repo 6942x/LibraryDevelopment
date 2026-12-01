@@ -129,6 +129,11 @@ local function frame(parent: Instance, color: Color3, props: Properties?)
     return create("Frame", parent, properties)
 end
 
+local function scrollingFrame(parent: Instance, properties: Properties)
+    properties.ScrollBarImageColor3 = styleFor(parent).theme.line
+    return create("ScrollingFrame", parent, properties)
+end
+
 local iconMasks = {
     info = "000000000001100000000000000000016adeeda6200000000000007efffeefffe810000000001bffa531125affc200000001cfc4000000003bfd2000000cfb100000000000afd100007fc100000bc100000bf90001ef3000000de1000002ef2006fb00000001100000009f800af500000000000000004fc00df20000000bc10000001ee11ee10000000ef20000000df21ee10000000cf20000000df20df20000000df20000001ee10af50000000df20000003fc006fa0000000df20000008f8002ef2000000cd1000001ef30008fb00000011000000afa00001dfa0000000000008fe2000002dfb2000000002afe400000002dfe94100138efe400000000019fffeddefffa200000000000027ceffec830000000000000000012210000000000",
     sidebar = "0000000000000000000000000000011111111111111100000008deeeeeeeeeeeeeee9100008ffeeeffeeeeeeeeeffa0000ef4111df3111111113ef2001ee0000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ef3000df2000000002ef20009fedddffdddddddddefb00001affffffffffffffffb100000022222222222222220000000000000000000000000000",
@@ -642,6 +647,7 @@ local function setPalette(owner, colors)
     theme.accentSurface = theme.rail:Lerp(nextAccent, 0.14)
     -- Preserve notification colors, swatches, pattern objects, and explicit custom colors.
     for _, object in ipairs(owner.gui:GetDescendants()) do
+        if object:IsA("ScrollingFrame") then object.ScrollBarImageColor3 = theme.line end
         if (object:IsA("GuiObject") or object:IsA("UIStroke")) and not object:GetAttribute("CustomColor") then
             local property = object:IsA("UIStroke") and "Color" or "BackgroundColor3"
             for _, role in ipairs(roles) do
@@ -1389,10 +1395,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         TextColor3 = textColors.Muted, BackgroundColor3 = palette.rail, BackgroundTransparency = 0, Active = false,
     })
     round(shortcut, 4)
-    self.nav = create("ScrollingFrame", navRegion, {
+    self.nav = scrollingFrame(navRegion, {
         BackgroundColor3 = palette.rail, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
         ScrollBarThickness = 2, Position = UDim2.fromOffset(4, 56), ClipsDescendants = true,
-        ScrollBarImageColor3 = palette.line,
     })
     create("UIPadding", self.nav, {
         PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6),
@@ -1466,11 +1471,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Position = UDim2.fromOffset(20, 99), Size = UDim2.new(1, -40, 0, 19),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Muted, Font = Enum.Font.GothamBold,
     })
-    self.results = create("ScrollingFrame", self.panel, {
+    self.results = scrollingFrame(self.panel, {
         BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -32, 1, -166),
         Position = UDim2.fromOffset(16, 123), AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.fromOffset(0, 0), ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
-        ScrollBarImageColor3 = palette.line, ScrollBarImageTransparency = 0.28,
+        ScrollBarImageTransparency = 0.28,
     })
     stack(self.results, 4)
     create("UIPadding", self.results, {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 5)})
@@ -2636,10 +2641,10 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     tab.marker = frame(tab.button, palette.accent, { Size = UDim2.fromOffset(3, 20), Position = UDim2.new(0, 3, 0.5, -10) })
     round(tab.marker, 2)
     bindAccent(self.style, tab.marker, function(object, color) object.BackgroundColor3 = color end)
-    tab.page = create("ScrollingFrame", self.pages, {
+    tab.page = scrollingFrame(self.pages, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
         ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 3, ScrollBarImageColor3 = palette.line, ScrollBarImageTransparency = 0.15, Visible = false,
+        CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 3, ScrollBarImageTransparency = 0.15, Visible = false,
     })
     local grid = frame(tab.page, palette.background, {
         Position = UDim2.fromOffset(pageContentInset, 0), Size = UDim2.new(1, -2 * pageContentInset, 0, 0),
@@ -2895,7 +2900,7 @@ function Section:Label(value: string, options: LabelOptions?)
         local copy = label.RichText and label.Text:gsub("<[^>]+>", "") or label.Text
         local width = row.AbsoluteSize.X > 0 and row.AbsoluteSize.X / math.max(0.01, owner.openScale.Scale) or 300
         local bounds = TextService:GetTextSize(copy, label.TextSize, label.Font, Vector2.new(width, 10000))
-        local padding = style.compactText and 3 or 8
+        local padding = style.compactText and 1 or 8
         local clearance = style.compactText and 1 or 4
         local height = math.ceil(math.max(label.TextSize, bounds.Y)) + clearance
         label.Position = UDim2.fromOffset(0, padding)
@@ -3097,12 +3102,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     local searchBox = field(panel, "Search...", UDim2.new(1, -2 * gutter, 0, 32))
     searchBox.Position = UDim2.fromOffset(gutter, gutter)
     local listHeight = listHeightFor(math.min(maximumRows, #choices))
-    local list = create("ScrollingFrame", panel, {
+    local list = scrollingFrame(panel, {
         Position = UDim2.fromOffset(gutter, listTop), Size = UDim2.new(1, -2 * gutter, 0, listHeight),
         BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
         ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
         VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
-        ScrollBarImageColor3 = theme.line, CanvasSize = UDim2.fromOffset(0, 0),
+        CanvasSize = UDim2.fromOffset(0, 0),
     })
     stack(list, optionGap).HorizontalAlignment = Enum.HorizontalAlignment.Center
     create("UIPadding", list, {PaddingTop = UDim.new(0, listPadding), PaddingBottom = UDim.new(0, listPadding)})

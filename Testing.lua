@@ -3049,13 +3049,16 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     local theme = owner.style.theme
     local page = self.tab.page
     local row, label = self:Row(title, 0)
-    local pitch, height = 72, 62
+    local height, gap = 44, 6
+    local pitch = height + gap
+    local listHeight = #initial * pitch - gap
+    local rankWidth = math.max(26, 10 + math.max(2, #tostring(#initial)) * 8)
     row.AutomaticSize = Enum.AutomaticSize.None
-    row.Size = UDim2.new(1, 0, 0, 32 + #initial * pitch)
+    row.Size = UDim2.new(1, 0, 0, 32 + listHeight)
     label.AutomaticSize = Enum.AutomaticSize.None
     label.Size = UDim2.new(1, 0, 0, 26)
     label.TextColor3 = owner.style.textColors.Muted
-    local list = frame(row, theme.card, {Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, #initial * pitch), BackgroundTransparency = 1})
+    local list = frame(row, theme.card, {Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, listHeight), BackgroundTransparency = 1})
     local ordered, original = {}, {}
     local held, activeDrag = nil, nil
     local function snapshot()
@@ -3065,7 +3068,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     end
     local function layout(animated)
         for index, item in ipairs(ordered) do
-            item.rank.Text = string.format("%02d.", index)
+            item.rank.Text = string.format("%02d", index)
             if item ~= held then
                 local goal = UDim2.fromOffset(0, (index - 1) * pitch)
                 if animated then animate(item.card, 0.20, {Position = goal}) else item.card.Position = goal end
@@ -3083,26 +3086,44 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     end
     for index, value in ipairs(initial) do
         local card = frame(list, theme.control, {Position = UDim2.fromOffset(0, (index - 1) * pitch), Size = UDim2.new(1, 0, 0, height)})
-        round(card, 10)
+        round(card, 8)
         local border = surface(card)
         registerGlass(card, 0.68)
         local grip = frame(card, theme.rail, {
-            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0),
-            Size = UDim2.fromOffset(40, 40), Active = false,
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+            Size = UDim2.fromOffset(10, 17), BackgroundTransparency = 1, Active = false,
         })
-        round(grip,8)
-        outline(grip)
         local gripDots = {}
-        for dy=0,2 do
-            for dx=0,1 do
-                local dot=frame(grip,theme.muted,{Size=UDim2.fromOffset(5,5), Position = UDim2.fromOffset(13 + dx * 9, 8 + dy * 9),Active=false})
-                round(dot,2)
-                table.insert(gripDots,dot)
+        local hovering = false
+        local function highlightGrip()
+            local color = hovering and theme.accent or owner.style.textColors.Muted
+            for _, dot in ipairs(gripDots) do animate(dot, 0.14, {BackgroundColor3 = color}) end
+        end
+        for y = 0, 2 do
+            for x = 0, 1 do
+                local dot = frame(grip, owner.style.textColors.Muted, {
+                    Size = UDim2.fromOffset(3, 3), Position = UDim2.fromOffset(x * 7, y * 7), Active = false,
+                })
+                round(dot, 2)
+                table.insert(gripDots, dot)
             end
         end
-        local rank = text(card, "TextLabel", "", 23, {Position=UDim2.fromOffset(14,0), Size=UDim2.fromOffset(50,height), TextColor3=theme.accent, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left})
-        bindAccent(owner.style, rank, function(object, color) object.TextColor3 = color end)
-        text(card, "TextLabel", value, 18, {Position=UDim2.fromOffset(70,0), Size=UDim2.new(1,-144,1,0), TextXAlignment=Enum.TextXAlignment.Left, Font=Enum.Font.GothamMedium})
+        bindAccent(owner.style, grip, highlightGrip)
+        local rank = text(card, "TextLabel", "", 12, {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0),
+            Size = UDim2.fromOffset(rankWidth, 23), BackgroundColor3 = theme.accentSurface, BackgroundTransparency = 0,
+            TextColor3 = theme.accent:Lerp(owner.style.textColors.Primary, 0.24), Font = Enum.Font.GothamBold,
+        })
+        round(rank, 6)
+        bindAccent(owner.style, rank, function(object, color, background)
+            object.TextColor3 = color:Lerp(owner.style.textColors.Primary, 0.24)
+            object.BackgroundColor3 = background
+        end)
+        local labelInset = 19 + rankWidth
+        text(card, "TextLabel", value, 14, {
+            Position = UDim2.fromOffset(labelInset, 0), Size = UDim2.new(1, -labelInset - 34, 1, 0),
+            TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamMedium,
+        })
         local item = {card=card, rank=rank, value=value}
         table.insert(ordered,item); table.insert(original,item)
         local dragTarget = create("TextButton", card, {
@@ -3110,10 +3131,12 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
             BackgroundTransparency = 1, AutoButtonColor = false, Selectable = false, ZIndex = 2,
         })
         dragTarget.MouseEnter:Connect(function()
-            for _, dot in ipairs(gripDots) do animate(dot, 0.14, {BackgroundColor3 = theme.accent}) end
+            hovering = true
+            highlightGrip()
         end)
         dragTarget.MouseLeave:Connect(function()
-            for _, dot in ipairs(gripDots) do animate(dot, 0.14, {BackgroundColor3 = theme.muted}) end
+            hovering = false
+            highlightGrip()
         end)
         dragTarget.InputBegan:Connect(function(input)
             local kind = input.UserInputType
@@ -3123,7 +3146,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
             local start = input.Position
             local startIndex = table.find(ordered, item)
             local oldScroll = page.ScrollingEnabled
-            local scaleY = math.max(0.01, list.AbsoluteSize.Y / (#ordered * pitch))
+            local scaleY = math.max(0.01, list.AbsoluteSize.Y / listHeight)
             local offset = (start.Y - card.AbsolutePosition.Y) / scaleY
             local drag
             local function begin()

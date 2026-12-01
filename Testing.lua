@@ -66,43 +66,124 @@ local function frame(parent: Instance, color: Color3, props: Properties?)
     return create("Frame", parent, properties)
 end
 
-local iconPaths = {
-    search = {{21, 21, 16.66, 16.66}, {19, 11, 18.52, 13.74, 17.13, 16.14, 15, 17.93, 12.39, 18.88, 9.61, 18.88, 7, 17.93, 4.87, 16.14, 3.48, 13.74, 3, 11, 3.48, 8.26, 4.87, 5.86, 7, 4.07, 9.61, 3.12, 12.39, 3.12, 15, 4.07, 17.13, 5.86, 18.52, 8.26, 19, 11}},
-    overview = {{15, 21, 15, 13, 14, 12, 9.29, 12.29, 9, 21}, {3, 10, 3.71, 8.47, 10.71, 2.47, 12.46, 2.05, 13.29, 2.47, 20.81, 9.16, 20.73, 20, 19, 21, 4, 20.73, 3, 19, 3, 10}},
-    controls = {{10, 8, 14, 8}, {12, 21, 12, 12}, {12, 8, 12, 3}, {17, 16, 21, 16}, {19, 12, 19, 3}, {19, 21, 19, 16}, {3, 14, 7, 14}, {5, 10, 5, 3}, {5, 21, 5, 14}},
-    settings = {{10, 5, 3, 5}, {12, 19, 3, 19}, {14, 3, 14, 7}, {16, 17, 16, 21}, {21, 12, 12, 12}, {21, 19, 16, 19}, {21, 5, 14, 5}, {8, 10, 8, 14}, {8, 12, 3, 12}},
-    notice = {{10.27, 21, 12, 22, 13.73, 21}, {3.26, 15.33, 3.09, 16.4, 4, 17, 20, 17, 20.91, 16.4, 20.74, 15.33, 18.66, 12.34, 17.88, 6.83, 16.99, 4.67, 15.33, 3.01, 12, 2, 8.67, 3.01, 7.01, 4.67, 6.12, 6.83, 5.34, 12.34, 3.26, 15.33}},
-    pin = {{20, 10, 19.58, 12.5, 17.78, 16.07, 14.54, 19.98, 12, 22, 9.46, 19.98, 6.22, 16.07, 4.42, 12.5, 4, 10, 4.79, 6.53, 6.14, 4.56, 9.08, 2.55, 11.4, 2.02, 14.92, 2.55, 16.99, 3.75, 19.21, 6.53, 20, 10}, {15, 10, 14.3, 11.93, 12.52, 12.95, 10.5, 12.6, 9.18, 11.03, 9, 10, 9.18, 8.97, 10.5, 7.4, 12.52, 7.05, 14.3, 8.07, 15, 10}},
-    close = {{18, 6, 6, 18}, {6, 6, 18, 18}},
-    minus = {{5, 12, 19, 12}},
-    plus = {{5, 12, 19, 12}, {12, 5, 12, 19}},
-    chevron = {{6, 9, 12, 15, 18, 9}},
-    layers = {{12.83, 2.18, 11.17, 2.18, 2.6, 6.08, 2, 7, 2.6, 7.91, 11.18, 11.82, 12.84, 11.82, 21.42, 7.92, 22.02, 7, 21.42, 6.09, 12.83, 2.18}, {2, 12, 2.58, 12.91, 12, 17, 21.41, 12.92, 22, 12}, {2, 17, 2.58, 17.91, 12, 22, 21.41, 17.92, 22, 17}},
-    maximize = {{4, 10, 4, 4, 10, 4}, {14, 4, 20, 4, 20, 10}, {20, 14, 20, 20, 14, 20}, {10, 20, 4, 20, 4, 14}},
-    restore = {{4, 8, 10, 8, 10, 4}, {14, 4, 14, 8, 20, 8}, {20, 16, 14, 16, 14, 20}, {10, 20, 10, 16, 4, 16}},
-    resize = {{5, 20, 20, 5}, {12, 20, 20, 12}, {19, 20, 20, 19}},
+local iconMasks = {
+    search = "000000000000000000000000000000000000000000000000000000016cccc72000000000000001aefffffffb2000000000003dfe943349efd40000000002efb20000002bff300000000afb0000000000afb00000003fe200000000001ef40000009f90000000000007fa000000bf40000000000003fc000001ef20000000000001fe100001ef20000000000001ee100000bf40000000000003fc0000009f80000000000007fa0000004fe200000000001ef50000000afa00000000009fb000000003ffa10000001aff40000000004efd832237dfffb10000000002bffffffffb4cfc1000000000027dddd83001cfc1000000000000000000001cfc0000000000000000000001cc00000000000000000000000000000000000000000000000000",
+    overview = "000000000000000000000000000000000069c700000000000000000009ffffa00000000000000001bfe65dfb100000000000002cfc2002cfc2000000000004efb100001bfd30000000005ff9000000009fe500000008ff700000000008ff6000005fe60000000000006ff70000cf6000000000000005fe0001ee1000000000000001fd0001ee10005bbcdeb10002fd0001ee1000bffffffb0002fd0001ee1000af6212ef1002fd0001ee1000bf3001ee1002fd0001ee1000bf4001ee1003fc0001ee1000bf3001ee1003fc0001ee1000cf3001ee1003fc0001ee1000cf2001ee1002fc0000cf7333df4223ee2116fd00004fffffffffffffeeeff8000008bbbbddccccddddec5000000000000000000100000000000000000000000000000000",
+    controls = "0000000000000000000000000000000000000000000000000000bb00000bb00000bb00000001ff10001ff10001ff10000001ee10001ee10001ee10000001ee10001ee10001ee10000001ee10001ee10001ee10000001ee100beffeb001ee10000001ee100bffffb001ee10000001ff100022220001ee10000000bb000000000001ee100000000000000bb00001ff100000000000001ff10000bb000000bddddb001ee1000000000000bffffb001ee100000000000003ee30001ee100bddddb000001ee10001ee100bffffb000001ee10001ee10003ee30000001ee10001ee10001ee10000001ee10001ee10001ee10000001ff10001ff10001ff10000000bb00000bb00000bb0000000000000000000000000000000000000000000000000000",
+    settings = "0000000000000000000000000000000000000000000000000000000000000bb0000000000001111111001ef31111100000beeeeeeeb00dfeeeeeeb0000beeeeeeeb00dfeeeeeeb000001111111001ef3111110000000000000000bb0000000000000000000000000000000000000000bb0000000000000000001111ef20011111111100000beeeeff20beeeeeeeeeb0000beeeeff20beeeeeeeeeb000001111ef2001111111110000000000bb000000000000000000000000000000000000000000000000000000bb0000000000111111111001ef311100000beeeeeeeeeb00dfeeeeb0000beeeeeeeeeb00dfeeeeb00000111111111001ef3111000000000000000000bb0000000000000000000000000000000000000000000000000000000",
+    notice = "00000000000000000000000000000000137cc7310000000000000003dffffffd400000000000004efc7337bfe4000000000001ef90000008fe100000000005fc00000000bf60000000000cf5000000004fc0000000000ef2000000001ef1000000002fe1000000000df3000000003fc0000000000bf4000000005fa00000000009f6000000007f800000000007f800000001cf500000000004fd10000009fc100000000000bfa000005fe20000000000001ef60000bf7010000000000006fc0000dfddddddddddddddddfd00004cffffffffffffffffd4000000222222222222222200000000000000000000000000000000000008d65d90000000000000000008ffff800000000000000000004cc50000000000000000000000000000000000",
+    pin = "0000000000010000000000000000000037adb8630000000000000007ffffffff92000000000002bff953469efe20000000001efd40000001afc100000000bfb1000000001cfa00000004fe20018ac71002ef50000007f9000bffffd2007f8000000af6009fd55cf9004fb000000df301ef3002fd102fe100001ef201ef2002fe101ee100000bf4009fc44bf9003fc0000009f8001cffffe3007fa0000003fe10028bd81001df40000000af800000000007fc000000003fe2000000001ef4000000000afc10000000bfb00000000001cfa0000009fd1000000000002df800007fe200000000000003ef7006ff40000000000000005ff98ff6000000000000000004effe500000000000000000002bc30000000000000000000000000000000000",
+    close = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cc1000000001bc0000000000cfc10000001bfc00000000001cfc100001bfc2000000000001cfc1001bfc200000000000001cfc10bfc20000000000000001cfbbfd2000000000000000001bffc10000000000000000000bffb1000000000000000001bfccfc10000000000000001bfd11cfc100000000000001bfc2001cfc1000000000001bfc200001cfc10000000000cfc20000001cfc0000000000cc2000000001cc00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    minus = "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000beddddddddddddeb00000000bffffffffffffffb0000000002222222222222200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    plus = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb0000000000000000000001ef2000000000000000000000df2000000000000000000000df2000000000000000000000df2000000000000000000000df2000000000000000000001df200000000000000bedddddffdddddeb00000000bffffffffffffffb000000000222222df3222220000000000000000df1000000000000000000000df2000000000000000000000df2000000000000000000000df2000000000000000000001ef2000000000000000000000bb00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    chevron = "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cc1000000001bc0000000000cfc10000001bfc00000000001cfc100001bfc2000000000001cfc1001bfc200000000000001cfc10bfc20000000000000001cfbbfd2000000000000000001cffd200000000000000000001bc20000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    layers = "00000000000000000000000000000000039cc9300000000000000004affffffa40000000000005bffe8338effc5000000016cffd72000017dffd610003dffc610000000015cffe300cfb4000000000000004afc00cfa30000000000000029fc003effb500000000004bffe300017dffc61000015cffe8200000016cffd7227dffd6100000bc00005bffffffb51000cb00cfb400004adda400004afc003dffc610000000015bffe300016cffd82000027dffd7100000004afffa339effb5100000bc000039effffe930000cb00cfb4000017dd7200004afc003dffc610000100015bffe300016cffd82000027dffd7100000004afffa339effb500000000000039effffe93000000000000000016cd72000000000000000000000000000000000",
+    maximize = "000000000000000000000000000000000000000000000000000010000000000000010000000bdddddeb00bedddddb000001fffffffb00bfffffff200001ee32222000022222df200001ee10000000000000df200001ee10000000000000df200001ee10000000000000df200001ff10000000000001ef200000bb00000000000000bb000000000000000000000000000000000000000000000000000000bb00000000000000bb000001ff10000000000001ef200001ee10000000000000df200001ee10000000000000df200001ee10000000000000df200001ee21111000011111df200001ffeeeeeb00beeeeeff200000beeeeeeb00beeeeeeb100000011111100001111110000000000000000000000000000000000000000000000000000",
+    restore = "000000000000000000000000000000000000000000000000000000000000000000000000000000000bb00bb000000000000000001ff10ef200000000000000001ee10df200000000000000001ee10df200000000000beddddff10efddddeb000000bffffffb00bffffffb000000022222200002222220000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011111100001111110000000beeeeeeb00beeeeeeb000000beeeeeff10efeeeeeb000000011112ee10df311110000000000001ee10df200000000000000001ff10ef200000000000000000bb00bb000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    resize = "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001bc000000000000000000001bfc00000000000000000001bfc20000000000000000001bfc20000000000000000001bfc20000000000000000001bfc20000000000000000001bfc20000000000000000001bfc2000bc00000000000001bfc2001bfc0000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2000bfc2000000000001bfc2001bfc2001bc0000000cfc2000cfc2000cfc0000000cc20000cc20000cc2000000000000000000000000000000000000000000000000000000000000000000000000000",
 }
 
+local iconDimensions = Vector2.new(24, 24)
+local AssetService = game:GetService("AssetService")
+local maskRuns = {}
+
+local function iconTexture(style, name: string)
+    if style.iconImagesDisabled then return nil end
+    local cached = style.iconImages[name]
+    if cached ~= nil then return cached or nil end
+    local image
+    local success = pcall(function()
+        image = AssetService:CreateEditableImage({ Size = iconDimensions })
+        assert(image, "Editable image budget unavailable")
+        local pixels = buffer.create(24 * 24 * 4)
+        local mask = iconMasks[name]
+        for index = 1, #mask do
+            local alpha = (tonumber(mask:sub(index, index), 16) or 0) * 17
+            buffer.writeu32(pixels, (index - 1) * 4, 0xFFFFFF + alpha * 0x1000000)
+        end
+        image:WritePixelsBuffer(Vector2.zero, iconDimensions, pixels)
+    end)
+    if not success then
+        if image then image:Destroy() end
+        style.iconImagesDisabled = true
+        return nil
+    end
+    style.iconImages[name] = image
+    return image
+end
+
+local function iconRuns(name: string)
+    local cached = maskRuns[name]
+    if cached then return cached end
+    local mask = iconMasks[name]
+    local runs = {}
+    local active = {}
+    for row = 0, 23 do
+        local nextActive = {}
+        local col = 0
+        while col < 24 do
+            local digit = row * 24 + col + 1
+            local alpha = math.round((tonumber(mask:sub(digit, digit), 16) or 0) / 3)
+            local first = col
+            repeat
+                col += 1
+                digit += 1
+            until col >= 24 or math.round((tonumber(mask:sub(digit, digit), 16) or 0) / 3) ~= alpha
+            if alpha > 0 then
+                local key = (first * 25 + (col - first)) * 6 + alpha
+                local run = active[key]
+                if run then
+                    run.height += 1
+                else
+                    run = { x = first, y = row, width = col - first, height = 1, alpha = alpha / 5 }
+                    table.insert(runs, run)
+                end
+                nextActive[key] = run
+            end
+        end
+        active = nextActive
+    end
+    maskRuns[name] = runs
+    return runs
+end
+
+local function tintIcon(parts, color: Color3)
+    if not parts then return end
+    for _, part in ipairs(parts) do
+        if part:IsA("ImageLabel") then part.ImageColor3 = color else part.BackgroundColor3 = color end
+    end
+end
+
 local function icon(parent: Instance, name: string, color: Color3, size: number, position: UDim2)
-    local paths = iconPaths[name]
-    if not paths then return nil end
+    if not iconMasks[name] then return nil end
+    local style = styleFor(parent)
+    local image = style.iconImages and iconTexture(style, name)
+    if image then
+        local label = Instance.new("ImageLabel")
+        local success = pcall(function() label.ImageContent = Content.fromObject(image) end)
+        if success then
+            label.Size = UDim2.fromOffset(size, size)
+            label.Position = position
+            label.BackgroundTransparency = 1
+            label.Active = false
+            label.ImageColor3 = color
+            label.Parent = parent
+            return {label}, label
+        end
+        label:Destroy()
+        style.iconImagesDisabled = true
+    end
     local holder = frame(parent, color, {
         Size = UDim2.fromOffset(size, size), Position = position, BackgroundTransparency = 1, Active = false,
     })
     local parts = {}
-    local scale = size / 24
-    for _, path in ipairs(paths) do
-        for index = 1, #path - 3, 2 do
-            local x, y, nextX, nextY = path[index], path[index + 1], path[index + 2], path[index + 3]
-            local dx, dy = nextX - x, nextY - y
-            local segment = frame(holder, color, {
-                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((x + nextX) * scale / 2, (y + nextY) * scale / 2),
-                Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) * scale + 0.8, 1.5),
-                Rotation = math.deg(math.atan2(dy, dx)), Active = false,
-            })
-            round(segment, 1)
-            table.insert(parts, segment)
-        end
+    for _, run in ipairs(iconRuns(name)) do
+        local part = frame(holder, color, {
+            Position = UDim2.fromScale(run.x / 24, run.y / 24),
+            Size = UDim2.fromScale(run.width / 24, run.height / 24),
+            BackgroundTransparency = 1 - run.alpha, Active = false,
+        })
+        table.insert(parts, part)
     end
     return parts, holder
 end
@@ -230,7 +311,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         theme = palette, textColors = textColors, font = settings.Font or Enum.Font.GothamMedium,
         textScale = bounded(settings.TextScale, 1, 0.9, 1.2),
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
-        animations = settings.Animations ~= false,
+        animations = settings.Animations ~= false, iconImages = {},
         animationSpeed = bounded(settings.AnimationSpeed, 1, 0.25, 4),
     }
     local toggleKeys = settings.ToggleKeys or {Enum.KeyCode.RightShift, Enum.KeyCode.RightControl}
@@ -274,7 +355,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
             Position = UDim2.fromOffset(13, 12), Size = UDim2.fromOffset(28, 28),
         })
         round(mark, 8)
-        icon(mark, iconPaths[settings.Mark] and settings.Mark or "layers", palette.accent, 18, UDim2.fromOffset(5, 5))
+        icon(mark, iconMasks[settings.Mark] and settings.Mark or "layers", palette.accent, 18, UDim2.fromOffset(5, 5))
     end
     local brandTitle = text(top, "TextLabel", title or "", 15, {
         Position = UDim2.fromOffset(brandInset, settings.Subtitle and 7 or 0),
@@ -314,14 +395,26 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     closeButton.BackgroundTransparency = 1
     icon(closeButton, "close", textColors.Muted, 16, UDim2.fromOffset(9, 10))
 
-    self.grip = button(self.shell, "", UDim2.fromOffset(34, 34), function() end)
-    self.grip.Name = "ResizeGrip"
-    self.grip.AnchorPoint = Vector2.new(1, 1)
-    self.grip.Position = UDim2.new(1, -3, 1, -3)
-    self.grip.ZIndex = 4
-    self.grip.Selectable = false
-    self.grip.Visible = self.resizable
-    icon(self.grip, "resize", textColors.Muted, 18, UDim2.fromOffset(8, 8))
+    self.grip = create("TextButton", self.shell, {
+        Name = "ResizeGrip", Text = "", BackgroundTransparency = 1, AutoButtonColor = false,
+        BorderSizePixel = 0, Size = UDim2.fromOffset(38, 38), AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -2, 1, -2), ZIndex = 4, Selectable = false, Visible = self.resizable,
+    })
+    local gripParts = icon(self.grip, "resize", textColors.Muted, 17, UDim2.fromOffset(12, 12))
+    local hovering = false
+    local held = false
+    local function updateGrip()
+        local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
+        tintIcon(gripParts, color)
+    end
+    self.grip.MouseEnter:Connect(function()
+        hovering = true
+        updateGrip()
+    end)
+    self.grip.MouseLeave:Connect(function()
+        hovering = false
+        updateGrip()
+    end)
     self.grip.InputBegan:Connect(function(input)
         local kind = input.UserInputType
         if not self.resizable or self.maximized or self.pointerDrag or self.modal.Visible then return end
@@ -329,7 +422,12 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local start = input.Position
         local size = self.shell.AbsoluteSize
         self.manualOrigin = self.shell.AbsolutePosition - self.viewport.AbsolutePosition
-        self.pointerDrag = { input = input, update = function(x: number, y: number)
+        held = true
+        updateGrip()
+        self.pointerDrag = { input = input, finish = function()
+            held = false
+            updateGrip()
+        end, update = function(x: number, y: number)
             self.preferredSize = Vector2.new(
                 bounded(size.X + x - start.X, size.X, math.min(self.minSize.X, self.maxSize.X), self.maxSize.X),
                 bounded(size.Y + y - start.Y, size.Y, math.min(self.minSize.Y, self.maxSize.Y), self.maxSize.Y)
@@ -496,14 +594,22 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     end))
     table.insert(self.connections, UserInputService.InputEnded:Connect(function(input)
         local drag = self.pointerDrag
-        if drag and input == drag.input then self.pointerDrag = nil end
+        if drag and (input == drag.input or (input.UserInputType == Enum.UserInputType.MouseButton1
+            and drag.input.UserInputType == Enum.UserInputType.MouseButton1)) then
+            self:ReleasePointer()
+        end
         local key = input.KeyCode
         if not pressedKeys[key] then return end
         table.clear(pressedKeys)
         if not UserInputService:GetFocusedTextBox() then self:SetOpen(not self.shell.Visible) end
     end))
+    table.insert(self.connections, UserInputService.WindowFocusReleased:Connect(function()
+        table.clear(pressedKeys)
+        self:ReleasePointer()
+    end))
     self.gui.Destroying:Connect(function()
         if self.destroyed then return end
+        self.pointerDrag = nil
         self.destroyed = true
         for _, connection in ipairs(self.connections) do connection:Disconnect() end
         table.clear(self.connections)
@@ -511,6 +617,10 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
             if notice.timer then task.cancel(notice.timer) end
         end
         table.clear(self.notices)
+        for _, image in pairs(style.iconImages) do
+            if image then image:Destroy() end
+        end
+        table.clear(style.iconImages)
     end)
     self:FitWindow()
     self:Resize()
@@ -544,9 +654,15 @@ function Window:FitWindow()
     self.shell.Position = UDim2.fromOffset(left + width / 2, top + height / 2)
 end
 
+function Window:ReleasePointer()
+    local drag = self.pointerDrag
+    self.pointerDrag = nil
+    if drag and drag.finish then drag.finish() end
+end
+
 function Window:SetMaximized(maximized: boolean)
     if self.destroyed then return end
-    self.pointerDrag = nil
+    self:ReleasePointer()
     self.maximized = maximized
     self.grip.Visible = self.resizable and not maximized
     self.maximizeIcon.Visible = not maximized
@@ -582,7 +698,7 @@ end
 
 function Window:SetOpen(visible: boolean)
     if not visible then
-        self.pointerDrag = nil
+        self:ReleasePointer()
         self:CloseModal()
     end
     self.launcher.Visible = not visible
@@ -640,7 +756,7 @@ function Window:Notify(options: NotificationOptions)
     outline(card)
     local stripe = frame(card, accent, { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(6, 10) })
     round(stripe, 2)
-    local hasIcon = iconPaths[iconName] ~= nil
+    local hasIcon = iconMasks[iconName] ~= nil
     if hasIcon then icon(card, iconName, accent, 18, UDim2.fromOffset(16, 12)) end
     local inset = hasIcon and 46 or 16
     text(card, "TextLabel", options.Title or "Notification", 14, {
@@ -728,7 +844,7 @@ function Window:OpenList(title: string, entries: {ListEntry})
     for index, entry in ipairs(entries) do
         self.entries[index] = { title = entry.title, searchText = string.lower(entry.title), action = entry.action }
     end
-    self.pointerDrag = nil
+    self:ReleasePointer()
     self.modalTitle.Text = title
     self.modal.Visible = false
     self.query.Text = ""
@@ -780,9 +896,7 @@ function Window:Select(tab)
         local tint = selected and self.style.textColors.NavigationActive or self.style.textColors.Navigation
         candidate.button.TextColor3 = tint
         if candidate.caption then candidate.caption.TextColor3 = tint end
-        if candidate.iconParts then
-            for _, segment in ipairs(candidate.iconParts) do segment.BackgroundColor3 = tint end
-        end
+        tintIcon(candidate.iconParts, tint)
         candidate.marker.Visible = selected
     end
     if changed then
@@ -794,7 +908,7 @@ end
 function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     local palette = self.style.theme
     local tab = setmetatable({ owner = self, name = name, sections = {}, preferredColumns = options and options.Columns }, Tab)
-    local namedIcon = iconName and iconPaths[iconName] ~= nil
+    local namedIcon = iconName and iconMasks[iconName] ~= nil
     tab.button = button(self.nav, namedIcon and "" or name, UDim2.fromOffset(118, 40), function()
         self:CloseModal()
         self:Select(tab)

@@ -653,13 +653,14 @@ local patternColors = {
     ["Pulse Grid"] = {0x121E2C, 0x27474A},
 }
 
-local ambientBands = {
-    Aurora = {{0x4384D1, 0.25, 0.31, -63}, {0x45D4AD, 0.58, 0.43, 97}, {0x6565C3, 0.83, 0.40, 120}},
-    Starfield = {{0x3F5199, 0.34, 0.55, 69}, {0x634E8F, 0.74, 0.49, 115}},
-    Prism = {{0x695CD4, 0.24, 0.49, 64}, {0x299DB6, 0.52, 0.52, 108}, {0xB15FBA, 0.80, 0.44, -115}},
-    Tidal = {{0x227B9A, 0.37, 0.52, 101}, {0x38BAAE, 0.59, 0.36, 76}, {0x3B68B3, 0.78, 0.44, 121}},
-    Ember = {{0xB44C36, 0.46, 0.63, 101}, {0xE28A55, 0.84, 0.42, 112}},
-    Dunes = {{0x82537E, 0.24, 0.48, 84}, {0xAE6C5C, 0.55, 0.51, 104}, {0xDF9D67, 0.87, 0.34, 105}},
+local ambientLights = {
+    Aurora = {{0x4384D1, -0.30, -0.22, 0.95, 0.78, 0.29, 26}, {0x45D4AD, 0.20, -0.03, 1.10, 0.83, 0.40, 114}, {0x6565C3, 0.12, 0.32, 0.85, 0.71, 0.30, -42}},
+    Starfield = {{0x3F5199, -0.19, -0.24, 0.95, 0.88, 0.33, 70}, {0x634E8F, 0.32, 0.28, 0.83, 0.70, 0.26, 115}},
+    Prism = {{0x695CD4, -0.31, -0.22, 0.94, 0.74, 0.42, 64}, {0x299DB6, 0.25, -0.02, 0.92, 0.86, 0.34, 108}, {0xB15FBA, 0.11, 0.37, 0.95, 0.68, 0.34, -115}},
+    Tidal = {{0x227B9A, -0.25, -0.13, 0.90, 0.80, 0.34, 101}, {0x38BAAE, 0.30, 0.12, 0.98, 0.82, 0.32, 76}, {0x3B68B3, 0.05, 0.36, 0.90, 0.67, 0.26, 121}},
+    Ember = {{0xB44C36, -0.22, 0.22, 1.04, 0.86, 0.44, 101}, {0xE28A55, 0.30, 0.38, 0.94, 0.81, 0.33, 112}},
+    Dunes = {{0x82537E, -0.30, -0.27, 1.02, 0.79, 0.32, 84}, {0xAE6C5C, 0.06, 0.11, 1.08, 0.80, 0.33, 104}, {0xDF9D67, 0.34, 0.36, 0.92, 0.78, 0.36, 105}},
+    ["Pulse Grid"] = {{0x77E8CF, -0.18, 0.01, 0.86, 1.00, 0.28, 6}, {0x378DAD, 0.27, 0.23, 0.94, 0.90, 0.22, 116}},
 }
 
 local function setPalette(owner, colors)
@@ -706,15 +707,26 @@ local softBand = NumberSequence.new({
     NumberSequenceKeypoint.new(1, 1),
 })
 
+local softGlow = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 0.04), NumberSequenceKeypoint.new(0.21, 0.16),
+    NumberSequenceKeypoint.new(0.48, 0.55), NumberSequenceKeypoint.new(0.73, 0.87),
+    NumberSequenceKeypoint.new(1, 1),
+})
+
 local function ambientMotion(content, name)
-    local bands = {}
-    for index, spec in ipairs(ambientBands[name]) do
-        local band = patternPart(content, rgb(spec[1]), {
-            AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(1.45, spec[3]),
-            BackgroundTransparency = name == "Starfield" and 0.79 or 0.65,
+    local lights = {}
+    for index, spec in ipairs(ambientLights[name]) do
+        local glow = patternPart(content, rgb(spec[1]), {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 - spec[6],
         })
-        local gradient = create("UIGradient", band, {Rotation = spec[4], Transparency = softBand})
-        bands[index] = {part = band, gradient = gradient, y = spec[2], angle = spec[4]}
+        local gradient = create("UIGradient", glow, {Rotation = spec[7], Transparency = softBand})
+        local radial = pcall(function()
+            gradient.Scale = Vector2.new(spec[4], spec[5])
+            gradient.Type = Enum.GradientType.Elliptical
+            gradient.Transparency = softGlow
+        end)
+        lights[index] = {part = glow, gradient = gradient, x = spec[2], y = spec[3],
+            intensity = spec[6], angle = spec[7], radial = radial}
     end
     local particles = {}
     local rng = Random.new(87)
@@ -729,10 +741,14 @@ local function ambientMotion(content, name)
             phase = rng:NextNumber(0, 2 * math.pi), speed = rng:NextNumber(0.7, 1.9)}
     end
     return function(t)
-        for index, band in ipairs(bands) do
-            local wave = t * 0.25 + index * 1.4
-            band.part.Position = UDim2.fromScale(0.5 + 0.12 * math.sin(wave), band.y + 0.065 * math.cos(wave))
-            band.gradient.Rotation = band.angle + 8 * math.sin(t * 0.18 + index)
+        for index, light in ipairs(lights) do
+            local phase = t * (0.24 + index * 0.045) + index * 1.7
+            local spread = name == "Pulse Grid" and 0.28 or 0.15
+            local x = (light.radial and light.x or 0) + spread * math.sin(phase)
+            local y = (light.radial and light.y or 0) + 0.12 * math.cos(phase * 0.82)
+            light.gradient.Offset = Vector2.new(x, y)
+            light.gradient.Rotation = light.angle + 12 * math.sin(t * 0.17 + index)
+            light.part.BackgroundTransparency = 1 - light.intensity * (0.89 + 0.11 * math.sin(phase * 0.74))
         end
         for _, dot in ipairs(particles) do
             local vertical = name == "Ember" and -0.032 or 0.003
@@ -794,13 +810,7 @@ local function installPattern(owner, name)
             for y = 0, height, spacing do
                 patternPart(content, color, {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.85})
             end
-            if name == "Pulse Grid" then
-                local pulse = patternPart(content, rgb(0x77E8CF), {
-                    AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(0.56, 1), BackgroundTransparency = 0.83,
-                })
-                create("UIGradient", pulse, {Transparency = softBand})
-                update = function(t) pulse.Position = UDim2.fromScale(0.5 + 0.52 * math.sin(t * 0.40), 0) end
-            end
+            if name == "Pulse Grid" then update = ambientMotion(content, name) end
         elseif name == "Dot Grid" then
             local spacing = math.max(39, math.ceil(math.sqrt(width * height / 260)))
             for y = 15, height, spacing do
@@ -810,19 +820,20 @@ local function installPattern(owner, name)
                 end
             end
         elseif name == "Carbon" then
-            for y=0,height,32 do
-                local band=patternPart(content,rgb(0x242832),{Position=UDim2.fromOffset(0,y),Size=UDim2.new(1,0,0,31),BackgroundTransparency=0.24})
-                create("UIGradient",band,{Rotation=0,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(0x858585)),ColorSequenceKeypoint.new(0.5,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,rgb(0x858585))})})
+            for y = 0, height, 12 do
+                patternPart(content, rgb(0x52607D), {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.91})
             end
-            for x=0,width,32 do patternPart(content,rgb(0x111319),{Position=UDim2.fromOffset(x,0),Size=UDim2.new(0,2,1,0),BackgroundTransparency=0.28}) end
-        elseif ambientBands[name] then
+            for x = 0, width, 12 do
+                patternPart(content, rgb(0x182031), {Position = UDim2.fromOffset(x, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundTransparency = 0.79})
+            end
+        elseif ambientLights[name] then
             update = ambientMotion(content, name)
         elseif name == "Neon Rain" then
             local streaks = {}
             for x = 0, width, 25 do
                 local i = #streaks + 1
                 local length = 90 + (i*37)%112
-                local glow = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(7,length), BackgroundTransparency = 0.82})
+                local glow = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(4,length), BackgroundTransparency = 0.85})
                 create("UICorner", glow, {CornerRadius = UDim.new(1,0)})
                 create("UIGradient", glow, {Rotation=90, Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.5,0.1),NumberSequenceKeypoint.new(1,1)})})
                 local core = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(2,length), BackgroundTransparency = 0.59})
@@ -834,7 +845,7 @@ local function installPattern(owner, name)
                 local color = Color3.fromHSV(hue, 0.69, 0.91)
                 for _, item in ipairs(streaks) do
                     local y = (item.phase + t * item.speed * 0.54) % (height + item.length) - item.length
-                    item.glow.Position = UDim2.fromOffset(item.x-2,y)
+                    item.glow.Position = UDim2.fromOffset(item.x - 1, y)
                     item.core.Position = UDim2.fromOffset(item.x,y)
                     item.glow.BackgroundColor3 = color
                     item.core.BackgroundColor3 = color
@@ -898,7 +909,7 @@ local function installPattern(owner, name)
             if not owner.destroyed and owner.patternResize == resizeConnections then rebuild() end
         end)
     end
-    if not ambientBands[name] then
+    if not ambientLights[name] or name == "Pulse Grid" then
         resizeConnections[1] = owner.shell:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
     end
     if name ~= "Grid" and name ~= "Dot Grid" and name ~= "Carbon" then
@@ -3487,13 +3498,22 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         end
         if changed then refresh(); emit() end
     end
+    local function clearSelection()
+        if not multiple or next(selected) == nil then return end
+        table.clear(selected)
+        refresh()
+        emit()
+    end
+    local function toggleAll()
+        for _, value in ipairs(choices) do
+            if not selected[value] then selectAll(); return end
+        end
+        clearSelection()
+    end
     if multiple then
         local actions = {
-            {title = "All", action = selectAll},
-            {title = "Clear", action = function()
-                if next(selected) == nil then return end
-                table.clear(selected); refresh(); emit()
-            end},
+            {title = "All", action = toggleAll},
+            {title = "Clear", action = clearSelection},
             {title = "Done", action = function() setOpen(false) end},
         }
         for index, entry in ipairs(actions) do
@@ -3560,9 +3580,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         end,
         Reset = function() assign(original); refresh(); emit() end,
         SelectAll = multiple and selectAll or nil,
-        Clear = function()
-            if multiple then table.clear(selected); refresh(); emit() end
-        end,
+        Clear = clearSelection,
         SetOpen = setOpen,
     }
     trackConfig(owner, options, handle, multiple and "table" or "string")

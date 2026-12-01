@@ -38,7 +38,9 @@ local function create(className: string, parent: Instance, properties: Propertie
 end
 
 local function round(parent: Instance, radius: number)
-    create("UICorner", parent, { CornerRadius = UDim.new(0, math.round(radius * styleFor(parent).cornerRadius / 12)) })
+    local style = styleFor(parent)
+    local corner = create("UICorner", parent, { CornerRadius = UDim.new(0, math.round(radius * style.cornerRadius / 12)) })
+    if style.corners then style.corners[corner] = radius end
 end
 
 local function outline(parent: Instance)
@@ -147,11 +149,17 @@ local function iconRuns(name: string)
     return runs
 end
 
+local function tintIconPart(part: GuiObject, color: Color3)
+    if part:IsA("ImageLabel") then part.ImageColor3 = color else part.BackgroundColor3 = color end
+end
+
 local function tintIcon(parts, color: Color3)
     if not parts then return end
-    for _, part in ipairs(parts) do
-        if part:IsA("ImageLabel") then part.ImageColor3 = color else part.BackgroundColor3 = color end
-    end
+    for _, part in ipairs(parts) do tintIconPart(part, color) end
+end
+
+local function bindAccent(style, object: GuiObject, apply)
+    style.accentBindings[object] = apply
 end
 
 local function icon(parent: Instance, name: string, color: Color3, size: number, position: UDim2)
@@ -297,6 +305,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     for key, value in pairs(settings.Theme or {}) do
         if palette[key] and typeof(value) == "Color3" then palette[key] = value end
     end
+    if settings.Theme and typeof(settings.Theme.accent) == "Color3" and typeof(settings.Theme.accentSurface) ~= "Color3" then
+        palette.accentSurface = palette.rail:Lerp(palette.accent, 0.14)
+    end
     local textColors = {
         Primary = palette.text, Muted = palette.muted, Heading = palette.text, Section = palette.muted,
         Navigation = palette.muted, NavigationActive = palette.accent, Button = palette.text,
@@ -312,6 +323,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         textScale = bounded(settings.TextScale, 1, 0.9, 1.2),
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
         animations = settings.Animations ~= false, iconImages = {},
+        corners = {}, accentBindings = {},
         animationSpeed = bounded(settings.AnimationSpeed, 1, 0.25, 4),
     }
     local toggleKeys = settings.ToggleKeys or {Enum.KeyCode.RightShift, Enum.KeyCode.RightControl}
@@ -348,14 +360,20 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, ZIndex = 3,
     })
     local sidebar = frame(self.shell, palette.rail, { Size = UDim2.new(0, 180, 1, 0) })
+    round(sidebar, 16)
+    frame(sidebar, palette.rail, { Size = UDim2.new(0, 32, 1, 0), Position = UDim2.new(1, -32, 0, 0) })
     local mobileHeader = frame(self.shell, palette.rail, { Size = UDim2.new(1, 0, 0, 56), Visible = false })
+    round(mobileHeader, 16)
+    frame(mobileHeader, palette.rail, { Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 28) })
     local brandInset = settings.Mark and 51 or 14
     if settings.Mark then
         local mark = frame(top, palette.accentSurface, {
             Position = UDim2.fromOffset(13, 12), Size = UDim2.fromOffset(28, 28),
         })
         round(mark, 8)
-        icon(mark, iconMasks[settings.Mark] and settings.Mark or "layers", palette.accent, 18, UDim2.fromOffset(5, 5))
+        local parts = icon(mark, iconMasks[settings.Mark] and settings.Mark or "layers", palette.accent, 18, UDim2.fromOffset(5, 5))
+        for _, part in ipairs(parts or {}) do bindAccent(style, part, tintIconPart) end
+        bindAccent(style, mark, function(object, _, surface) object.BackgroundColor3 = surface end)
     end
     local brandTitle = text(top, "TextLabel", title or "", 15, {
         Position = UDim2.fromOffset(brandInset, settings.Subtitle and 7 or 0),
@@ -491,6 +509,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self.modal = frame(self.shell, Color3.new(0, 0, 0), {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0.27, Visible = false, Active = true, ZIndex = 5,
     })
+    round(self.modal, 16)
     local backdrop = create("TextButton", self.modal, { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Selectable = false })
     backdrop.Activated:Connect(function() self:CloseModal() end)
     self.panel = frame(self.modal, palette.rail, {
@@ -621,6 +640,8 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
             if image then image:Destroy() end
         end
         table.clear(style.iconImages)
+        table.clear(style.corners)
+        table.clear(style.accentBindings)
     end)
     self:FitWindow()
     self:Resize()
@@ -712,6 +733,31 @@ function Window:SetOpen(visible: boolean)
     end
 end
 
+function Window:SetCornerRadius(radius: number)
+    if self.destroyed then return end
+    local style = self.style
+    style.cornerRadius = bounded(radius, style.cornerRadius, 0, 24)
+    for corner, baseRadius in pairs(style.corners) do
+        if corner.Parent then
+            corner.CornerRadius = UDim.new(0, math.round(baseRadius * style.cornerRadius / 12))
+        end
+    end
+end
+
+function Window:SetAccentColor(color: Color3, surface: Color3?)
+    if self.destroyed or typeof(color) ~= "Color3" then return end
+    local style = self.style
+    local theme = style.theme
+    if style.textColors.NavigationActive == theme.accent then style.textColors.NavigationActive = color end
+    if style.textColors.NotificationTitle == theme.accent then style.textColors.NotificationTitle = color end
+    theme.accent = color
+    theme.accentSurface = surface or theme.rail:Lerp(color, 0.14)
+    for object, apply in pairs(style.accentBindings) do
+        if object.Parent then apply(object, color, theme.accentSurface) end
+    end
+    if self.active then self:Select(self.active) end
+end
+
 function Window:SetNotificationPosition(position: NotificationPosition)
     local positions = {
         TopLeft = Vector2.new(0, 0), TopCenter = Vector2.new(0.5, 0), TopRight = Vector2.new(1, 0),
@@ -756,13 +802,22 @@ function Window:Notify(options: NotificationOptions)
     outline(card)
     local stripe = frame(card, accent, { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(6, 10) })
     round(stripe, 2)
+    if not options.Accent then bindAccent(self.style, stripe, function(object, color) object.BackgroundColor3 = color end) end
     local hasIcon = iconMasks[iconName] ~= nil
-    if hasIcon then icon(card, iconName, accent, 18, UDim2.fromOffset(16, 12)) end
+    if hasIcon then
+        local parts = icon(card, iconName, accent, 18, UDim2.fromOffset(16, 12))
+        if not options.Accent then
+            for _, part in ipairs(parts or {}) do bindAccent(self.style, part, tintIconPart) end
+        end
+    end
     local inset = hasIcon and 46 or 16
-    text(card, "TextLabel", options.Title or "Notification", 14, {
+    local caption = text(card, "TextLabel", options.Title or "Notification", 14, {
         Size = UDim2.new(1, -inset - (dismissible and 42 or 12), 0, 28),
         Position = UDim2.fromOffset(inset, 8), TextColor3 = options.Accent or self.style.textColors.NotificationTitle, TextXAlignment = Enum.TextXAlignment.Left,
     })
+    if not options.Accent then
+        bindAccent(self.style, caption, function(object) object.TextColor3 = self.style.textColors.NotificationTitle end)
+    end
     text(card, "TextLabel", options.Text, 13, {
         Size = UDim2.new(1, -inset - 12, 0, 46), Position = UDim2.fromOffset(inset, 37),
         TextColor3 = options.TextColor or self.style.textColors.NotificationBody, TextXAlignment = Enum.TextXAlignment.Left,
@@ -775,6 +830,10 @@ function Window:Notify(options: NotificationOptions)
         if notice.timer then
             task.cancel(notice.timer)
             notice.timer = nil
+        end
+        for _, object in ipairs(slot:GetDescendants()) do
+            self.style.corners[object] = nil
+            self.style.accentBindings[object] = nil
         end
         slot:Destroy()
     end
@@ -927,15 +986,17 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     if options and options.Dock then self.dockedTab = tab end
     tab.marker = frame(tab.button, palette.accent, { Size = UDim2.fromOffset(3, 20), Position = UDim2.new(0, 3, 0.5, -10) })
     round(tab.marker, 2)
+    bindAccent(self.style, tab.marker, function(object, color) object.BackgroundColor3 = color end)
     tab.page = create("ScrollingFrame", self.pages, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
         ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 3, Visible = false,
     })
-    create("UIPadding", tab.page, { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingBottom = UDim.new(0, 40) })
     local grid = frame(tab.page, palette.background, {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -32, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })
+    create("UIPadding", tab.page, { PaddingBottom = UDim.new(0, 40) })
     tab.grid = grid
     stack(grid, 12)
     tab.columns = frame(grid, palette.background, {
@@ -964,19 +1025,21 @@ function Tab:AddSection(title: string, options: SectionOptions?)
     local order = #self.sections + 1
     local parent = self.compact and self.grid or self.columnFrames[(order - 1) % 2 + 1]
     section.container = frame(parent, palette.background, {
-        Size = UDim2.new(1, -1, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = order, BackgroundTransparency = 1,
     })
     stack(section.container, 3)
     local collapsible = settings.Collapsible ~= false
-    local heading = text(section.container, collapsible and "TextButton" or "TextLabel", title, 13, {
-        Size = UDim2.new(1, 0, 0, 26), TextXAlignment = Enum.TextXAlignment.Left,
-        TextColor3 = self.owner.style.textColors.Section, LayoutOrder = 1,
+    local heading = text(section.container, collapsible and "TextButton" or "TextLabel", "", 13, {
+        Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1,
     })
-    create("UIPadding", heading, { PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 22) })
+    text(heading, "TextLabel", title, 13, {
+        Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, collapsible and -26 or -4, 1, 0),
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = self.owner.style.textColors.Section,
+    })
     if collapsible then
         heading.AutoButtonColor = false
-        local _, indicator = icon(heading, "chevron", self.owner.style.textColors.Muted, 16, UDim2.new(1, 0, 0, 5))
+        local _, indicator = icon(heading, "chevron", self.owner.style.textColors.Muted, 16, UDim2.new(1, -19, 0, 5))
         section.indicator = indicator
         heading.Activated:Connect(function() section:SetCollapsed(not section.collapsed) end)
     end
@@ -984,11 +1047,12 @@ function Tab:AddSection(title: string, options: SectionOptions?)
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2,
     })
     round(section.card, 10)
-    create("UIPadding", section.card, {
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12),
-        PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2),
+    create("UIPadding", section.card, { PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) })
+    section.content = frame(section.card, palette.card, {
+        Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })
-    stack(section.card, 0)
+    stack(section.content, 0)
     section:SetCollapsed(collapsible and settings.Collapsed == true)
     table.insert(self.sections, section)
     return section
@@ -1003,7 +1067,7 @@ end
 function Section:Row(title: string, width: number)
     local palette = self.tab.owner.style.theme
     self.size += 1
-    local row = frame(self.card, palette.card, { Size = UDim2.new(1, 0, 0, 44), LayoutOrder = self.size })
+    local row = frame(self.content, palette.card, { Size = UDim2.new(1, 0, 0, 44), LayoutOrder = self.size })
     row.BackgroundTransparency = 1
     if width > 0 and self.size > 1 then
         frame(row, palette.line, { Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.45 })
@@ -1050,6 +1114,9 @@ function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) ->
         Size = UDim2.fromOffset(38, 22), Position = UDim2.fromOffset(11, 10),
     })
     round(track, 12)
+    bindAccent(self.tab.owner.style, track, function(object, color)
+        if value then object.BackgroundColor3 = color end
+    end)
     local thumb = frame(track, palette.text, { Size = UDim2.fromOffset(16, 16) })
     round(thumb, 9)
     update = function(animated: boolean)
@@ -1143,6 +1210,7 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
     local track = frame(target, palette.control, { Size = UDim2.new(1, -12, 0, 4), Position = UDim2.fromOffset(6, 15) })
     round(track, 2)
     local fill = frame(track, palette.accent)
+    bindAccent(owner.style, fill, function(object, color) object.BackgroundColor3 = color end)
     round(fill, 2)
     local thumb = frame(track, palette.text, { Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5) })
     round(thumb, 6)

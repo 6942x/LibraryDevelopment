@@ -51,7 +51,11 @@ end
 local function round(parent: Instance, radius: number)
     local style = styleFor(parent)
     local corner = create("UICorner", parent, { CornerRadius = UDim.new(0, math.round(radius * style.cornerRadius / 12)) })
-    if style.corners then style.corners[corner] = radius end
+    if style.corners then
+        style.corners[corner] = radius
+        corner.Destroying:Once(function() style.corners[corner] = nil end)
+    end
+    return corner
 end
 
 -- Neutral multipliers keep all gradients compatible with custom theme colors.
@@ -1101,7 +1105,8 @@ local function resizeGripSpan(edge: number, radius: number, y: number): (number,
     local dy = edge - y
     local start = edge - math.sqrt(math.max(0, edge * edge - dy * dy))
     local cornerStart = edge - radius
-    local cornerY = math.max(0, y - cornerStart)
+    if y <= cornerStart then return start, edge end
+    local cornerY = y - cornerStart
     local finish = cornerStart + math.sqrt(math.max(0, radius * radius - cornerY * cornerY))
     return start, math.max(start, finish)
 end
@@ -1131,7 +1136,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         textScale = bounded(settings.TextScale, 0.95, 0.9, 1.2), compactText = settings.CompactText ~= false,
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
         animations = settings.Animations ~= false, iconImages = {},
-        corners = setmetatable({}, {__mode = "k"}), accentBindings = {},
+        corners = {}, accentBindings = {},
         glassBindings = setmetatable({}, {__mode = "k"}), glassAmount = 0,
         animationSpeed = bounded(settings.AnimationSpeed, 1, 0.25, 4),
     }
@@ -1163,13 +1168,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self.viewport = frame(self.gui, palette.background, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
     })
-    self.windowFade = not self.mobile
-    self.shell = create(self.windowFade and "CanvasGroup" or "Frame", self.viewport, {
+    self.shell = frame(self.viewport, palette.background, {
         Size = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = self.windowPosition, BackgroundColor3 = palette.background, BorderSizePixel = 0,
-        ClipsDescendants = true, Visible = false,
+        Position = self.windowPosition, ClipsDescendants = true, Visible = false,
     })
-    round(self.shell, 16)
+    local shellCorner = round(self.shell, 16)
     surface(self.shell)
     self.openScale = create("UIScale", self.shell, { Scale = self.uiScale })
 
@@ -1278,9 +1281,15 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
         gripGlyph.ZIndex = 2
     end
+    local lastGripRadius
     self.updateGripShape = function()
-        local radius = math.round(16 * style.cornerRadius / 12)
-        local edge = math.max(24, radius + 4)
+        local size = self.shell.Size
+        local shortestSide = math.min(size.X.Offset, size.Y.Offset)
+        local radius = shortestSide > 0 and math.min(shellCorner.CornerRadius.Offset, math.floor(shortestSide / 2))
+            or shellCorner.CornerRadius.Offset
+        if radius == lastGripRadius then return end
+        lastGripRadius = radius
+        local edge = math.max(24, radius + 10)
         gripFace.Size = UDim2.fromOffset(edge, edge)
         for index, band in ipairs(gripBands) do
             local top = math.floor((index - 1) * edge / gripRows)
@@ -1710,6 +1719,7 @@ function Window:FitWindow()
     top = fittedOrigin(top, h, viewport.Y)
     if self.manualOrigin and not self.maximized then self.manualOrigin = Vector2.new(left, top) end
     self.shell.Size = UDim2.fromOffset(width, height)
+    self.updateGripShape()
     self.shell.Position = UDim2.fromOffset(left + w / 2, top + h / 2)
     if self.Resize then self:Resize() end
 end
@@ -1924,13 +1934,8 @@ end
 function Window:AnimatePresentation(visible: boolean, finished: (() -> ())?)
     local duration = visible and 0.29 or 0.24
     local direction = visible and Enum.EasingDirection.Out or Enum.EasingDirection.InOut
-    local targetScale = self.uiScale * (visible and 1 or self.windowFade and 0.92 or 0.10)
-    if self.windowFade then
-        animate(self.openScale, duration, {Scale = targetScale}, Enum.EasingStyle.Cubic, nil, direction)
-        animate(self.shell, duration, {GroupTransparency = visible and 0 or 1}, Enum.EasingStyle.Sine, finished, direction)
-    else
-        animate(self.openScale, duration, {Scale = targetScale}, Enum.EasingStyle.Cubic, finished, direction)
-    end
+    local targetScale = self.uiScale * (visible and 1 or 0.08)
+    animate(self.openScale, duration, {Scale = targetScale}, Enum.EasingStyle.Cubic, finished, direction)
 end
 
 function Window:Destroy(immediate: boolean?)
@@ -1963,7 +1968,6 @@ function Window:SetOpen(visible: boolean)
         local wasVisible = self.shell.Visible
         if not wasVisible then
             self.openScale.Scale = self.uiScale * (self.style.animations and 0.92 or 1)
-            if self.windowFade then self.shell.GroupTransparency = self.style.animations and 1 or 0 end
         end
         self.shell.Visible = true
         self:FitWindow()
@@ -2042,7 +2046,6 @@ function Window:SetCornerRadius(radius: number)
     local style = self.style
     style.cornerRadius = bounded(radius, style.cornerRadius, 0, 24)
     self:QueueSave()
-    if self.updateGripShape then self.updateGripShape() end
     if self.patternRoot then
         local inset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
         self.patternRoot.Position = UDim2.fromOffset(inset, inset)
@@ -2053,6 +2056,7 @@ function Window:SetCornerRadius(radius: number)
             corner.CornerRadius = UDim.new(0, math.round(baseRadius * style.cornerRadius / 12))
         end
     end
+    if self.updateGripShape then self.updateGripShape() end
 end
 
 function Window:SetAccentColor(color: Color3, surface: Color3?)
@@ -3119,11 +3123,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         Position = UDim2.fromOffset(gutter, listTop + listHeight + 4), Size = UDim2.new(1, -2 * gutter, 0, 34),
         BackgroundTransparency = 1, Visible = multiple,
     })
-    local countLabel = text(footer, "TextLabel", "", 14, {
-        Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, -112, 1, 0),
+    local footerButtonWidth, footerButtonGap = 42, 5
+    local footerStride = footerButtonWidth + footerButtonGap
+    local countLabel = text(footer, "TextLabel", "", 13, {
+        Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, -3 * footerStride - 2, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = style.textColors.Muted,
     })
-    local clearButton, doneButton
     local panelHeight
     local function resizeList()
         listHeight = listHeightFor(math.min(maximumRows, #choices))
@@ -3265,15 +3270,32 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             if items[name].button.Visible then selectValue(name); break end
         end
     end)
-    clearButton = button(footer, "Clear", UDim2.fromOffset(50, 28), function()
-        if next(selected) == nil then return end
-        table.clear(selected); refresh(); emit()
-    end)
-    clearButton.AnchorPoint = Vector2.new(1, 0.5)
-    clearButton.Position = UDim2.new(1, -56, 0.5, 0)
-    doneButton = button(footer, "Done", UDim2.fromOffset(50, 28), function() setOpen(false) end)
-    doneButton.AnchorPoint = Vector2.new(1, 0.5)
-    doneButton.Position = UDim2.new(1, 0, 0.5, 0)
+    local function selectAll()
+        if not multiple then return end
+        local changed = false
+        for _, value in ipairs(choices) do
+            if not selected[value] then
+                selected[value] = true
+                changed = true
+            end
+        end
+        if changed then refresh(); emit() end
+    end
+    if multiple then
+        local actions = {
+            {title = "All", action = selectAll},
+            {title = "Clear", action = function()
+                if next(selected) == nil then return end
+                table.clear(selected); refresh(); emit()
+            end},
+            {title = "Done", action = function() setOpen(false) end},
+        }
+        for index, entry in ipairs(actions) do
+            local control = button(footer, entry.title, UDim2.fromOffset(footerButtonWidth, 26), entry.action)
+            control.AnchorPoint = Vector2.new(1, 0.5)
+            control.Position = UDim2.new(1, -(#actions - index) * footerStride, 0.5, 0)
+        end
+    end
     local closeThis
     setOpen = function(value: boolean)
         if owner.destroyed or open == value then return end
@@ -3331,6 +3353,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             refresh()
         end,
         Reset = function() assign(original); refresh(); emit() end,
+        SelectAll = multiple and selectAll or nil,
         Clear = function()
             if multiple then table.clear(selected); refresh(); emit() end
         end,

@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
+local GuiService = game:GetService("GuiService")
 
 local defaultTheme = {
     background = Color3.fromRGB(22, 22, 23),
@@ -252,7 +253,10 @@ local function tintIcon(parts, color: Color3)
     for _, part in ipairs(parts) do tintIconPart(part, color) end
 end
 
-local function bindAccent(style, object: GuiObject, apply)
+local function bindAccent(style, object: Instance, apply)
+    if not style.accentBindings[object] then
+        object.Destroying:Once(function() style.accentBindings[object] = nil end)
+    end
     style.accentBindings[object] = apply
 end
 
@@ -546,7 +550,7 @@ type NotificationOptions = {
     Dismissible: boolean?,
 }
 
-type LabelOptions = { Color: Color3?, RichText: boolean? }
+type LabelOptions = { Color: Color3?, Accent: boolean?, RichText: boolean? }
 type TabOptions = { Columns: number?, Dock: boolean? }
 type ControlOptions = { Description: string?, Variant: string? }
 type SectionOptions = { Collapsible: boolean?, Collapsed: boolean? }
@@ -806,6 +810,47 @@ local function installPattern(owner, name)
     return true
 end
 
+local function tooltipPosition(pointer: Vector2, bounds: Vector2, size: Vector2): (number, number)
+    local gap, margin = 12, 5
+    local x, y = pointer.X + gap, pointer.Y + gap
+    if x + size.X > bounds.X - margin then x = pointer.X - gap - size.X end
+    if y + size.Y > bounds.Y - margin then y = pointer.Y - gap - size.Y end
+    return math.round(math.clamp(x, margin, math.max(margin, bounds.X - size.X - margin))),
+        math.round(math.clamp(y, margin, math.max(margin, bounds.Y - size.Y - margin)))
+end
+
+function Window:HideTooltip(source: GuiObject?)
+    if source and self.tooltipSource ~= source then return end
+    self.tooltipSource = nil
+    if self.tooltip then self.tooltip.Visible = false end
+end
+
+function Window:PlaceTooltip()
+    if not self.tooltipSource then return end
+    local scale = math.max(0.01, self.openScale.Scale)
+    local inset = GuiService:GetGuiInset()
+    local point = (UserInputService:GetMouseLocation() - inset - self.shell.AbsolutePosition) / scale
+    local size = Vector2.new(self.tooltip.Size.X.Offset, self.tooltip.Size.Y.Offset)
+    local x, y = tooltipPosition(point, self.shell.AbsoluteSize / scale, size)
+    self.tooltip.Position = UDim2.fromOffset(x, y)
+end
+
+local function bindTooltip(owner, control: GuiButton, copy: string)
+    control.MouseEnter:Connect(function()
+        if not owner.isOpen or owner.pointerDrag or owner.modal.Visible then return end
+        local label = owner.tooltip
+        local available = math.max(1, math.min(264, owner.shell.Size.X.Offset - 28))
+        local bounds = TextService:GetTextSize(copy, label.TextSize, label.Font, Vector2.new(available, 10000))
+        label.Text = copy
+        label.Size = UDim2.fromOffset(math.ceil(bounds.X) + 16, math.ceil(bounds.Y) + 12)
+        owner.tooltipSource = control
+        owner:PlaceTooltip()
+        label.Visible = true
+    end)
+    control.MouseLeave:Connect(function() owner:HideTooltip(control) end)
+    control.Activated:Connect(function() owner:HideTooltip(control) end)
+end
+
 function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local settings = options or {}
     local guiName = settings.Id or "CustomScriptUI"
@@ -831,7 +876,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         textScale = bounded(settings.TextScale, 1, 0.9, 1.2),
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
         animations = settings.Animations ~= false, iconImages = {},
-        corners = setmetatable({}, {__mode = "k"}), accentBindings = setmetatable({}, {__mode = "k"}),
+        corners = setmetatable({}, {__mode = "k"}), accentBindings = {},
         glassBindings = setmetatable({}, {__mode = "k"}), glassAmount = 0,
         animationSpeed = bounded(settings.AnimationSpeed, 1, 0.25, 4),
     }
@@ -926,12 +971,13 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         { name = "ToggleTabBar", glyph = "sidebar", hint = "Show or hide the tab bar", action = function() self:SetTabBarVisible(self.navigationHidden) end },
         { name = "Minimize", glyph = "minus", hint = "Minimize the window", action = function() self:SetOpen(false) end },
     }
-    local headerHint = text(top, "TextLabel", "", 12, {
-        Position = UDim2.new(1, -221, 0, 47), Size = UDim2.fromOffset(207, 27),
-        BackgroundColor3 = palette.control, BackgroundTransparency = 0, Visible = false, ZIndex = 4,
+    self.tooltip = text(self.shell, "TextLabel", "", 12, {
+        BackgroundColor3 = palette.control, BackgroundTransparency = 0, Visible = false, ZIndex = 9,
+        TextColor3 = textColors.Primary, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, Active = false,
     })
-    round(headerHint, 7)
-    outline(headerHint)
+    round(self.tooltip, 7)
+    outline(self.tooltip)
+    create("UIPadding", self.tooltip, {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
     local headerGroup = frame(top, palette.rail, {
         AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0),
         Size = UDim2.fromOffset(112, 32), BackgroundTransparency = 1,
@@ -944,12 +990,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         control.Name = entry.name
         control.LayoutOrder = index
         styleButton(control, true)
-        control.MouseEnter:Connect(function()
-            headerHint.Text = entry.hint
-            headerHint.Visible = true
-        end)
-        control.MouseLeave:Connect(function() headerHint.Visible = false end)
-        control.Activated:Connect(function() headerHint.Visible = false end)
+        bindTooltip(self, control, entry.hint)
         local parts = icon(control, entry.glyph, textColors.Muted, 16, UDim2.fromOffset(8, 8))
         if index == 1 then self.descriptionIcon = parts end
         if index == 2 then self.navigationIcon = parts end
@@ -957,16 +998,29 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
 
     self.grip = create("TextButton", self.shell, {
         Name = "ResizeGrip", Text = "", BackgroundTransparency = 1, AutoButtonColor = false,
-        BorderSizePixel = 0, Size = UDim2.fromOffset(38, 38), AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -2, 1, -2), ZIndex = 4, Selectable = false, Visible = self.resizable,
+        BorderSizePixel = 0, Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.fromScale(1, 1), ZIndex = 4, Selectable = false, Visible = self.resizable,
     })
-    local gripParts = icon(self.grip, "resize", textColors.Muted, 17, UDim2.fromOffset(12, 12))
+    local gripFace = frame(self.grip, palette.control, {
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3),
+        Size = UDim2.fromOffset(27, 27), Active = false,
+    })
+    round(gripFace, 13)
+    local gripStroke = outline(gripFace)
+    local gripParts = icon(gripFace, "resize", textColors.Muted, 17, UDim2.fromOffset(5, 5))
     local hovering = false
     local held = false
     local function updateGrip()
         local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
         tintIcon(gripParts, color)
+        animate(gripFace, 0.14, {
+            BackgroundColor3 = held and palette.accentSurface or palette.control,
+            BackgroundTransparency = (hovering or held) and 0 or 0.18,
+        })
+        animate(gripStroke, 0.14, {Color = held and palette.accent or palette.line, Transparency = held and 0 or 0.35})
     end
+    bindAccent(style, gripFace, updateGrip)
+    updateGrip()
     self.grip.MouseEnter:Connect(function()
         hovering = true
         updateGrip()
@@ -1150,7 +1204,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
 
     function self:Resize(force: boolean?)
         local width = self.shell.Size.X.Offset
-        headerHint.Visible = false
+        self:HideTooltip()
         local compact = self.mobile or width < 650
         local narrow = width < 460
         local navigationHidden = self.navigationHidden
@@ -1235,6 +1289,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         end
     end))
     table.insert(self.connections, UserInputService.InputChanged:Connect(function(input)
+        if self.tooltipSource and input.UserInputType == Enum.UserInputType.MouseMovement then self:PlaceTooltip() end
         local drag = self.pointerDrag
         if not drag then return end
         if input == drag.input or (drag.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
@@ -1254,6 +1309,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         if not UserInputService:GetFocusedTextBox() then self:SetOpen(not self.isOpen) end
     end))
     table.insert(self.connections, UserInputService.WindowFocusReleased:Connect(function()
+        self:HideTooltip()
         table.clear(pressedKeys)
         self:ReleasePointer()
     end))
@@ -1312,6 +1368,8 @@ function Window:FitWindow()
     if viewport.X <= 0 or viewport.Y <= 0 then return end
     self:PositionLauncher()
     local scale = self.uiScale
+    local gripSize = math.max(44, math.ceil(28 / scale))
+    self.grip.Size = UDim2.fromOffset(gripSize, gripSize)
     local width = fitAxis((viewport.X - 24) / scale + 24, self.preferredSize.X, self.minSize.X, self.maxSize.X, self.maximized)
     local height = fitAxis((viewport.Y - 24) / scale + 24, self.preferredSize.Y, self.minSize.Y, self.maxSize.Y, self.maximized)
     local w, h = width * scale, height * scale
@@ -1454,6 +1512,7 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
     if self.descriptionsVisible then tintIcon(self.descriptionIcon, color) end
     if self.navigationHidden then tintIcon(self.navigationIcon, color) end
     theme.accentSurface = surface or theme.rail:Lerp(color, 0.14)
+    if self.entries and self.searchIndex then self:MoveSearchSelection(0, self.searchIndex, true, true) end
     for object, apply in pairs(style.accentBindings) do
         if object.Parent then apply(object, color, theme.accentSurface) end
     end
@@ -1710,6 +1769,7 @@ function Window:Notify(options: NotificationOptions)
 end
 
 function Window:CloseModal(immediate: boolean?)
+    self:HideTooltip()
     self:CloseDropdown()
     local wasList = self.entries ~= nil and self.panel.Visible
     self.modalToken = (self.modalToken or 0) + 1
@@ -2112,6 +2172,7 @@ local function addControlDescription(owner, row: GuiObject, label: TextLabel, wi
     local help = button(row, "", UDim2.fromOffset(26, 28), function() setVisible(not shown) end)
     help.Name = title .. " Description"
     styleButton(help, true)
+    bindTooltip(owner, help, copy)
     local parts = icon(help, "info", owner.style.textColors.Muted, 15, UDim2.fromOffset(6, 6))
     for _, part in ipairs(parts or {}) do
         bindAccent(owner.style, part, function(object, color)
@@ -2188,7 +2249,11 @@ function Section:Label(value: string, options: LabelOptions?)
     local settings = options or {}
     local row, label = self:Row(value, 0)
     self.tab.owner.records[#self.tab.owner.records].searchable = false
-    label.TextColor3 = settings.Color or self.tab.owner.style.textColors.Muted
+    local style = self.tab.owner.style
+    label.TextColor3 = settings.Color or (settings.Accent and style.theme.accent or style.textColors.Muted)
+    if settings.Accent and not settings.Color then
+        bindAccent(style, label, function(object, color) object.TextColor3 = color end)
+    end
     label.RichText = settings.RichText == true
     label.AutomaticSize = Enum.AutomaticSize.None
     row.AutomaticSize = Enum.AutomaticSize.None
@@ -2235,16 +2300,20 @@ function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) ->
     round(track, 12)
     polish(track, 1, 0.68)
     local trackStroke = outline(track)
+    local hovering = false
     control.MouseEnter:Connect(function()
+        hovering = true
         animate(control, 0.16, {BackgroundTransparency = 0.76})
         animate(trackStroke, 0.16, {Color = palette.accent, Transparency = 0.12})
     end)
     control.MouseLeave:Connect(function()
+        hovering = false
         animate(control, 0.18, {BackgroundTransparency = 1})
         animate(trackStroke, 0.18, {Color = value and palette.accent or palette.line, Transparency = 0.22})
     end)
-    bindAccent(self.tab.owner.style, track, function(object, color)
-        if value then object.BackgroundColor3 = color; trackStroke.Color = color end
+    bindAccent(self.tab.owner.style, track, function()
+        animate(track, 0, {BackgroundColor3 = value and palette.accent or palette.control})
+        animate(trackStroke, 0, {Color = (value or hovering) and palette.accent or palette.line})
     end)
     local thumb = frame(track, palette.text, { Size = UDim2.fromOffset(16, 16) })
     round(thumb, 9)
@@ -2446,12 +2515,13 @@ local function inlineSelector(section, title: string, values: {string}, initial,
                 item.box.BackgroundColor3 = checked and theme.accentSurface or theme.rail
                 item.border.Color = checked and theme.accent or theme.line
                 item.border.Transparency = checked and 0.12 or 0.45
-                item.caption.TextColor3 = checked and style.textColors.Primary or style.textColors.Muted
+                item.caption.TextColor3 = checked and theme.accent:Lerp(style.textColors.Primary, 0.28) or style.textColors.Muted
             end
         end
         local copy = #listNames > 0 and table.concat(listNames, ", ") or "None selected"
         if multiple and #listNames > 2 then copy = listNames[1] .. ", " .. listNames[2] .. " +" .. tostring(#listNames - 2) end
         summary.Text = copy
+        summary.TextColor3 = #listNames > 0 and theme.accent:Lerp(style.textColors.Primary, 0.28) or style.textColors.Muted
         countLabel.Text = tostring(#listNames) .. " selected"
     end
     local function emit()
@@ -2592,8 +2662,11 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
     local value = sliderValue(initial == initial and initial or minimum, minimum, maximum, step)
     local readout = text(row, "TextLabel", "", 15, {
         Size = UDim2.fromOffset(58, sliderHeaderHeight), Position = UDim2.new(1, -58, 0, 0),
-        TextColor3 = owner.style.textColors.Muted, TextXAlignment = Enum.TextXAlignment.Right,
+        TextColor3 = palette.accent:Lerp(owner.style.textColors.Primary, 0.28), TextXAlignment = Enum.TextXAlignment.Right,
     })
+    bindAccent(owner.style, readout, function(object, color)
+        object.TextColor3 = color:Lerp(owner.style.textColors.Primary, 0.28)
+    end)
     local target = create("TextButton", row, {
         Text = "", Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 32),
         BackgroundTransparency = 1, Selectable = false, AutoButtonColor = false,
@@ -2609,7 +2682,7 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
     round(thumb, 8)
     polish(thumb, 1, 0.76)
     local thumbStroke = create("UIStroke", thumb, {Color = palette.accent, Thickness = 2, Transparency = 0.3})
-    bindAccent(owner.style, thumbStroke, function(object, color) object.Color = color end)
+    bindAccent(owner.style, thumbStroke, function(object, color) animate(object, 0, {Color = color}) end)
     local hovering = false
     target.MouseEnter:Connect(function() hovering = true; animate(thumb, 0.15, {Size = UDim2.fromOffset(18, 18)}) end)
     target.MouseLeave:Connect(function() hovering = false; if not owner.pointerDrag then animate(thumb, 0.15, {Size = UDim2.fromOffset(14, 14)}) end end)

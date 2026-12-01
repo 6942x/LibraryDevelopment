@@ -1024,7 +1024,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local rim = frame(band, palette.line, {Size = UDim2.new(0, 1, 1, 0), Active = false})
         gripBands[index] = {fill = band, rim = rim}
     end
-    local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 15, UDim2.fromScale(0.59, 0.59))
+    local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 15, UDim2.fromScale(0.52, 0.52))
     if gripGlyph then
         gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
         gripGlyph.ZIndex = 2

@@ -637,8 +637,30 @@ themePresets["Neo Tokyo"] = palette(0x080A15, 0x101023, 0x1A1B32, 0x252640, 0x4C
 themePresets["Matrix"] = palette(0x080F0B, 0x08130C, 0x112419, 0x1A3022, 0x345744, 0x55E88A, "Matrix")
 themePresets["Starfield"] = palette(0x111B32, 0x10192D, 0x1C2A48, 0x2A3A5E, 0x506791, 0xA7C8FF, "Starfield")
 themePresets["Aurora"] = palette(0x102523, 0x10201F, 0x183630, 0x24483F, 0x436E66, 0x7EF4C8, "Aurora")
-local patternNames = {"Solid", "Grid", "Neon Rain", "Neo Tokyo", "Matrix", "Starfield", "Aurora", "Dot Grid", "Carbon"}
-local themeNames = {"Graphite", "Obsidian", "Midnight", "Amethyst", "Neon Rain", "Neo Tokyo", "Matrix", "Starfield", "Aurora"}
+themePresets["Prism"] = palette(0x141A35, 0x10162F, 0x222B48, 0x32385B, 0x626B9E, 0xBDC0FF, "Prism")
+themePresets["Ember"] = palette(0x251819, 0x1C1315, 0x342123, 0x452A2B, 0x774E48, 0xFFAD78, "Ember")
+themePresets["Tidal"] = palette(0x0C202C, 0x0C1A25, 0x173040, 0x214252, 0x456E82, 0x83DEEF, "Tidal")
+themePresets["Dunes"] = palette(0x231D20, 0x1B171A, 0x33282C, 0x483640, 0x7C5D68, 0xEFC0A0, "Dunes")
+themePresets["Pulse Grid"] = palette(0x101C24, 0x0D161E, 0x1B303A, 0x29434E, 0x4C7480, 0x88F2DB, "Pulse Grid")
+local patternNames = {"Solid", "Aurora", "Starfield", "Prism", "Tidal", "Ember", "Dunes", "Pulse Grid", "Neon Rain", "Neo Tokyo", "Matrix", "Grid", "Dot Grid", "Carbon"}
+local themeNames = {"Graphite", "Obsidian", "Midnight", "Amethyst", "Aurora", "Starfield", "Prism", "Tidal", "Ember", "Dunes", "Pulse Grid", "Neon Rain", "Neo Tokyo", "Matrix"}
+
+local patternColors = {
+    Grid = {0x0B111A, 0x23313B}, ["Dot Grid"] = {0x101522, 0x25324B}, Carbon = {0x14151B, 0x292D3C},
+    ["Neon Rain"] = {0x081429, 0x184361}, ["Neo Tokyo"] = {0x17132D, 0x45264D}, Matrix = {0x091C15, 0x15452E},
+    Starfield = {0x11122D, 0x293951}, Aurora = {0x132238, 0x295449}, Prism = {0x242752, 0x492C5C},
+    Tidal = {0x0A2638, 0x185B6B}, Ember = {0x2B181D, 0x643527}, Dunes = {0x3C2C3F, 0x684939},
+    ["Pulse Grid"] = {0x121E2C, 0x27474A},
+}
+
+local ambientBands = {
+    Aurora = {{0x4384D1, 0.25, 0.31, -63}, {0x45D4AD, 0.58, 0.43, 97}, {0x6565C3, 0.83, 0.40, 120}},
+    Starfield = {{0x3F5199, 0.34, 0.55, 69}, {0x634E8F, 0.74, 0.49, 115}},
+    Prism = {{0x695CD4, 0.24, 0.49, 64}, {0x299DB6, 0.52, 0.52, 108}, {0xB15FBA, 0.80, 0.44, -115}},
+    Tidal = {{0x227B9A, 0.37, 0.52, 101}, {0x38BAAE, 0.59, 0.36, 76}, {0x3B68B3, 0.78, 0.44, 121}},
+    Ember = {{0xB44C36, 0.46, 0.63, 101}, {0xE28A55, 0.84, 0.42, 112}},
+    Dunes = {{0x82537E, 0.24, 0.48, 84}, {0xAE6C5C, 0.55, 0.51, 104}, {0xDF9D67, 0.87, 0.34, 105}},
+}
 
 local function setPalette(owner, colors)
     local theme = owner.style.theme
@@ -663,9 +685,8 @@ local function setPalette(owner, colors)
         end
     end
     owner:SetAccentColor(nextAccent, theme.accentSurface)
-    for _, tab in ipairs(owner.tabs) do
-        if tab ~= owner.active then animate(tab.button, 0, {BackgroundColor3 = theme.rail}) end
-    end
+    if owner.patternShade then owner.patternShade.BackgroundColor3 = theme.background end
+    if owner.refreshPatternPalette then owner.refreshPatternPalette() end
 end
 
 local kana = {"ア","イ","ウ","エ","オ","カ","キ","ク","ケ","コ","サ","シ","ス","セ","ソ","タ","チ","ツ","テ","ト","ナ","ニ","ヌ","ネ","ノ","ハ","ヒ","フ","ヘ","ホ","マ","ミ","ム","メ","モ","ヤ","ユ","ヨ","ラ","リ","ル","レ","ロ","ワ","ヲ","ン","ガ","ギ","グ","ゲ","ゴ","ザ","ジ","ズ","ゼ","ゾ","ダ","ヂ","ヅ","デ","ド","バ","ビ","ブ","ベ","ボ","パ","ピ","プ","ペ","ポ"}
@@ -679,6 +700,48 @@ local function patternText(parent, value, properties)
     part:SetAttribute("CustomColor", true)
     return part
 end
+local softBand = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.22, 0.79),
+    NumberSequenceKeypoint.new(0.5, 0.08), NumberSequenceKeypoint.new(0.78, 0.79),
+    NumberSequenceKeypoint.new(1, 1),
+})
+
+local function ambientMotion(content, name)
+    local bands = {}
+    for index, spec in ipairs(ambientBands[name]) do
+        local band = patternPart(content, rgb(spec[1]), {
+            AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(1.45, spec[3]),
+            BackgroundTransparency = name == "Starfield" and 0.79 or 0.65,
+        })
+        local gradient = create("UIGradient", band, {Rotation = spec[4], Transparency = softBand})
+        bands[index] = {part = band, gradient = gradient, y = spec[2], angle = spec[4]}
+    end
+    local particles = {}
+    local rng = Random.new(87)
+    local count = name == "Starfield" and 82 or (name == "Ember" and 30 or 0)
+    for index = 1, count do
+        local size = index % 18 == 0 and 3 or rng:NextInteger(1, 2)
+        local hue = name == "Ember" and (index % 4 == 0 and 0xFFE0AB or 0xFF9672)
+            or (index % 4 == 0 and 0x9DC9FF or 0xE7EFFF)
+        local dot = patternPart(content, rgb(hue), {Size = UDim2.fromOffset(size, size)})
+        create("UICorner", dot, {CornerRadius = UDim.new(0.5, 0)})
+        particles[index] = {part = dot, x = rng:NextNumber(), y = rng:NextNumber(),
+            phase = rng:NextNumber(0, 2 * math.pi), speed = rng:NextNumber(0.7, 1.9)}
+    end
+    return function(t)
+        for index, band in ipairs(bands) do
+            local wave = t * 0.25 + index * 1.4
+            band.part.Position = UDim2.fromScale(0.5 + 0.12 * math.sin(wave), band.y + 0.065 * math.cos(wave))
+            band.gradient.Rotation = band.angle + 8 * math.sin(t * 0.18 + index)
+        end
+        for _, dot in ipairs(particles) do
+            local vertical = name == "Ember" and -0.032 or 0.003
+            dot.part.Position = UDim2.fromScale((dot.x + t * dot.speed * 0.009) % 1, (dot.y + t * dot.speed * vertical) % 1)
+            dot.part.BackgroundTransparency = 0.40 + 0.32 * math.sin(t * dot.speed + dot.phase)
+        end
+    end
+end
+
 local function stopPattern(owner)
     if owner.patternConnection then owner.patternConnection:Disconnect(); owner.patternConnection = nil end
     if owner.patternResize then
@@ -686,45 +749,62 @@ local function stopPattern(owner)
         owner.patternResize = nil
     end
     if owner.patternContent then owner.patternContent:Destroy(); owner.patternContent = nil end
+    owner.refreshPatternPalette = nil
 end
 local function installPattern(owner, name)
     if not table.find(patternNames, name) then return false end
     stopPattern(owner)
     owner.patternName = name
     local root = owner.patternRoot
-    root.Visible = name ~= "Solid"
+    root.Visible = name ~= "Solid" and owner.backgroundIntensity > 0
     if name == "Solid" then return true end
     local time = 0
     local update = nil
     local lastWidth, lastHeight = -1, -1
     local function rebuild()
         if owner.destroyed or not root.Parent then return end
-        local shellSize, bodySize = owner.shell.Size, owner.body.Size
-        local width = shellSize.X.Offset + bodySize.X.Offset
-        local height = shellSize.Y.Offset + bodySize.Y.Offset
+        local shellSize = owner.shell.Size
+        local width, height = shellSize.X.Offset, shellSize.Y.Offset
         if width < 1 or height < 1 then return end
         if math.abs(width-lastWidth)<3 and math.abs(height-lastHeight)<3 then return end
         lastWidth,lastHeight=width,height
         if owner.patternContent then owner.patternContent:Destroy() end
-        local base = name == "Grid" and rgb(0x191A1A) or name == "Neo Tokyo" and rgb(0x05050A) or rgb(0x050809)
-        local content = patternPart(root, base, {Size = UDim2.fromScale(1,1), BackgroundTransparency = 0, ClipsDescendants = true, Active = false})
+        local content = patternPart(root, Color3.new(1, 1, 1), {
+            Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Active = false,
+        })
         owner.patternContent = content
+        local gradient = create("UIGradient", content, {Rotation = name == "Dunes" and 105 or 24})
+        owner.refreshPatternPalette = function()
+            local base = owner.style.theme.background
+            local first, second = rgb(patternColors[name][1]), rgb(patternColors[name][2])
+            gradient.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, base:Lerp(first, 0.60)),
+                ColorSequenceKeypoint.new(0.57, base:Lerp(second, 0.64)),
+                ColorSequenceKeypoint.new(1, base:Lerp(first, 0.77)),
+            })
+        end
+        owner.refreshPatternPalette()
         update = nil
-        if name == "Grid" then
-            local color = rgb(0x727272)
-            for x = 0, width, 55 do
-                for _, offset in ipairs({14, 41}) do
-                    patternPart(content, color, {Position = UDim2.fromOffset(x+offset,0), Size = UDim2.new(0,1,1,0), BackgroundTransparency = 0.70})
-                end
+        if name == "Grid" or name == "Pulse Grid" then
+            local color = name == "Grid" and rgb(0x7586A2) or rgb(0x6EB8AE)
+            local spacing = name == "Grid" and 36 or 43
+            for x = 0, width, spacing do
+                patternPart(content, color, {Position = UDim2.fromOffset(x, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundTransparency = 0.85})
             end
-            for y = 0, height, 55 do
-                for _, offset in ipairs({14, 41}) do
-                    patternPart(content, color, {Position = UDim2.fromOffset(0,y+offset), Size = UDim2.new(1,0,0,1), BackgroundTransparency = 0.70})
-                end
+            for y = 0, height, spacing do
+                patternPart(content, color, {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.85})
+            end
+            if name == "Pulse Grid" then
+                local pulse = patternPart(content, rgb(0x77E8CF), {
+                    AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromScale(0.56, 1), BackgroundTransparency = 0.83,
+                })
+                create("UIGradient", pulse, {Transparency = softBand})
+                update = function(t) pulse.Position = UDim2.fromScale(0.5 + 0.52 * math.sin(t * 0.40), 0) end
             end
         elseif name == "Dot Grid" then
-            for y=15,height,34 do
-                for x=15,width,34 do
+            local spacing = math.max(39, math.ceil(math.sqrt(width * height / 260)))
+            for y = 15, height, spacing do
+                for x = 15, width, spacing do
                     local dot=patternPart(content,rgb(0x8090AA),{Size=UDim2.fromOffset(2,2),Position=UDim2.fromOffset(x,y),BackgroundTransparency=0.48})
                     create("UICorner",dot,{CornerRadius=UDim.new(1,0)})
                 end
@@ -735,40 +815,8 @@ local function installPattern(owner, name)
                 create("UIGradient",band,{Rotation=0,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(0x858585)),ColorSequenceKeypoint.new(0.5,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,rgb(0x858585))})})
             end
             for x=0,width,32 do patternPart(content,rgb(0x111319),{Position=UDim2.fromOffset(x,0),Size=UDim2.new(0,2,1,0),BackgroundTransparency=0.28}) end
-        elseif name == "Starfield" then
-            local stars = {}
-            local rng = Random.new(87)
-            for i = 1, 88 do
-                local size = i % 12 == 0 and 4 or rng:NextInteger(1, 3)
-                local tint = i % 4 == 0 and 0x89C6FF or i % 7 == 0 and 0xDDABFF or 0xF0F4FF
-                local star = patternPart(content, rgb(tint), {Size = UDim2.fromOffset(size, size)})
-                create("UICorner", star, {CornerRadius = UDim.new(1, 0)})
-                stars[i] = {
-                    part = star, x = rng:NextNumber(), y = rng:NextNumber(),
-                    phase = rng:NextNumber(0, 2 * math.pi), speed = rng:NextNumber(0.6, 1.85), size = size,
-                }
-            end
-            update = function(t)
-                for _, star in ipairs(stars) do
-                    local speed = star.size * 0.0018
-                    star.part.Position = UDim2.fromScale((star.x + t * speed) % 1, (star.y + t * speed * 0.48) % 1)
-                    star.part.BackgroundTransparency = 0.34 + 0.28 * math.sin(t * star.speed + star.phase)
-                end
-            end
-        elseif name == "Aurora" then
-            local bands={}
-            local hues={0x3565B9,0x208D79,0x6741A6,0x267CB4}
-            for i=1,4 do
-                local band=patternPart(content,rgb(hues[i]),{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.new(1,0,0.40,0),Position=UDim2.fromScale(0.5,0.12+i*0.17),BackgroundTransparency=0.32})
-                create("UIGradient",band,{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.35,0.45),NumberSequenceKeypoint.new(0.5,0.05),NumberSequenceKeypoint.new(0.7,0.45),NumberSequenceKeypoint.new(1,1)})})
-                table.insert(bands,band)
-            end
-            update=function(t)
-                for i,band in ipairs(bands) do
-                    band.Position=UDim2.fromScale(0.5,0.12+i*0.17+0.09*math.sin(t*0.25+i))
-                    band.BackgroundColor3=rgb(hues[i]):Lerp(rgb(hues[i%4+1]),0.20+0.16*math.sin(t*0.2+i))
-                end
-            end
+        elseif ambientBands[name] then
+            update = ambientMotion(content, name)
         elseif name == "Neon Rain" then
             local streaks = {}
             for x = 0, width, 25 do
@@ -777,15 +825,15 @@ local function installPattern(owner, name)
                 local glow = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(7,length), BackgroundTransparency = 0.82})
                 create("UICorner", glow, {CornerRadius = UDim.new(1,0)})
                 create("UIGradient", glow, {Rotation=90, Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.5,0.1),NumberSequenceKeypoint.new(1,1)})})
-                local core = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(2,length), BackgroundTransparency = 0.35})
+                local core = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(2,length), BackgroundTransparency = 0.59})
                 create("UIGradient", core, {Rotation=90, Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.5,0),NumberSequenceKeypoint.new(1,1)})})
                 table.insert(streaks,{glow=glow,core=core,x=x+4,length=length,speed=35+(i*19)%90,phase=(i*71)%(height+length)})
             end
             update = function(t)
-                local hue = (0.57 + t/10)%1
-                local color = Color3.fromHSV(hue,0.92,1)
+                local hue = 0.56 + 0.038 * math.sin(t * 0.4)
+                local color = Color3.fromHSV(hue, 0.69, 0.91)
                 for _, item in ipairs(streaks) do
-                    local y = (item.phase+t*item.speed)%(height+item.length)-item.length
+                    local y = (item.phase + t * item.speed * 0.54) % (height + item.length) - item.length
                     item.glow.Position = UDim2.fromOffset(item.x-2,y)
                     item.core.Position = UDim2.fromOffset(item.x,y)
                     item.glow.BackgroundColor3 = color
@@ -795,10 +843,10 @@ local function installPattern(owner, name)
         elseif name == "Neo Tokyo" then
             local pulsing = {}
             local index = 0
-            for y = 0, height, 40 do
-                for x = 0, width, 40 do
+            for y = 0, height, 57 do
+                for x = 0, width, 57 do
                     index += 1
-                    local label = patternText(content, kana[(index-1)%#kana+1], {Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(40,40),Font=Enum.Font.Code,TextSize=29,TextColor3=rgb(0x0096FF),TextTransparency=0.68,TextStrokeTransparency=0.9,TextStrokeColor3=rgb(0x0096FF)})
+                    local label = patternText(content, kana[(index-1)%#kana+1], {Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(40,40),Font=Enum.Font.Code,TextSize=22,TextColor3=rgb(0xAB72D5),TextTransparency=0.84,TextStrokeTransparency=0.9,TextStrokeColor3=rgb(0x0096FF)})
                     if index%11==0 or index%19==2 or index%29==1 or index%17==9 then
                         table.insert(pulsing,{label=label,phase=(index%13)/13,duration=2.8+(index%28)/10})
                     end
@@ -812,26 +860,30 @@ local function installPattern(owner, name)
                     local color = Color3.fromHSV(hue,1-intensity*0.72,1)
                     item.label.TextColor3 = color
                     item.label.TextStrokeColor3 = color
-                    item.label.TextTransparency = 0.68-0.49*intensity
+                    item.label.TextTransparency = 0.84 - 0.31 * intensity
                     item.label.TextStrokeTransparency = 0.94-0.28*intensity
                 end
             end
-        else
+        elseif name == "Matrix" then
             local columns = {}
             for x=0,width,25 do
                 local i=#columns+1
                 local chars={}
                 for j=1,24 do chars[j]=j%7==0 and tostring((i+j)%10) or kana[(i*13+j*7)%#kana+1] end
-                local label=patternText(content,table.concat(chars,"\n"),{Size=UDim2.fromOffset(25,384),Font=Enum.Font.Code,TextSize=15,TextColor3=Color3.new(1,1,1),TextTransparency=0.27,TextYAlignment=Enum.TextYAlignment.Top,TextWrapped=false,TextTruncate=Enum.TextTruncate.None})
+                local label=patternText(content,table.concat(chars,"\n"),{Size=UDim2.fromOffset(25,384),Font=Enum.Font.Code,TextSize=15,TextColor3=Color3.new(1,1,1),TextTransparency=0.56,TextYAlignment=Enum.TextYAlignment.Top,TextWrapped=false,TextTruncate=Enum.TextTruncate.None})
                 create("UIGradient",label,{Rotation=90,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(0x002D0C)),ColorSequenceKeypoint.new(0.45,rgb(0x007722)),ColorSequenceKeypoint.new(0.85,rgb(0x00FF41)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))}),Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.2,0.4),NumberSequenceKeypoint.new(1,0)})})
-                table.insert(columns,{label=label,x=x,phase=(i*97)%(height+384),speed=100+(i*23)%100})
+                table.insert(columns,{label=label,x=x,phase=(i*97)%(height+384),speed=38+(i*23)%60})
             end
             update=function(t)
                 for _, item in ipairs(columns) do item.label.Position=UDim2.fromOffset(item.x,(item.phase+t*item.speed)%(height+384)-384) end
             end
         end
         -- A restrained overlay keeps the controls readable over every background.
-        patternPart(content, Color3.new(0,0,0), {Size=UDim2.fromScale(1,1),BackgroundTransparency=name == "Grid" and 0.90 or name == "Starfield" and 0.91 or 0.81, ZIndex=2, Active=false})
+        local vignette = patternPart(content, rgb(0x0A0B10), {Size = UDim2.fromScale(1, 1), ZIndex = 2, Active = false})
+        create("UIGradient", vignette, {Rotation = 90, Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.79), NumberSequenceKeypoint.new(0.27, 0.98),
+            NumberSequenceKeypoint.new(0.72, 0.98), NumberSequenceKeypoint.new(1, 0.72),
+        })})
         if update then update(time) end
     end
     rebuild()
@@ -846,11 +898,12 @@ local function installPattern(owner, name)
             if not owner.destroyed and owner.patternResize == resizeConnections then rebuild() end
         end)
     end
-    resizeConnections[1] = owner.shell:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
-    resizeConnections[2] = owner.body:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
+    if not ambientBands[name] then
+        resizeConnections[1] = owner.shell:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
+    end
     if name ~= "Grid" and name ~= "Dot Grid" and name ~= "Carbon" then
         owner.patternConnection = RunService.Heartbeat:Connect(function(dt)
-            if owner.destroyed or not owner.isOpen or not owner.style.animations or owner.patternMotion == false then return end
+            if owner.destroyed or not owner.isOpen or not root.Visible or not owner.style.animations or owner.patternMotion == false then return end
             time += math.min(dt, 0.05)
             if update then update(time) end
         end)
@@ -1110,6 +1163,30 @@ local function resizeGripSpan(edge: number, radius: number, y: number): (number,
     return start, math.max(start, finish)
 end
 
+local gripMaskResolution = 96
+local gripMaskSize = Vector2.new(gripMaskResolution, gripMaskResolution)
+
+local function resizeGripCoverage(edge: number, radius: number, x: number, y: number): number
+    local dx, dy = edge - x, edge - y
+    local inner = math.clamp(edge - math.sqrt(dx * dx + dy * dy) + 0.5, 0, 1)
+    if inner == 0 then return 0 end
+    local cornerStart = edge - radius
+    if x <= cornerStart or y <= cornerStart then return inner end
+    local cx, cy = x - cornerStart, y - cornerStart
+    local outer = math.clamp((radius - math.sqrt(cx * cx + cy * cy) - 0.15) / 0.8, 0, 1)
+    return math.min(inner, outer)
+end
+
+local function drawResizeGripMask(pixels: buffer, edge: number, radius: number)
+    local step = edge / gripMaskResolution
+    for y = 0, gripMaskResolution - 1 do
+        for x = 0, gripMaskResolution - 1 do
+            local alpha = math.round(resizeGripCoverage(edge, radius, (x + 0.5) * step, (y + 0.5) * step) * 255)
+            buffer.writeu32(pixels, (y * gripMaskResolution + x) * 4, 0xFFFFFF + alpha * 0x1000000)
+        end
+    end
+end
+
 function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local settings = options or {}
     local guiName = settings.Id or "CustomScriptUI"
@@ -1174,6 +1251,18 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local shellCorner = round(self.shell, 16)
     surface(self.shell)
     self.openScale = create("UIScale", self.shell, { Scale = self.uiScale })
+    local patternInset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
+    self.backgroundIntensity = 0.85
+    self.glassStrength = 0.85
+    self.patternName = "Solid"
+    self.patternRoot = frame(self.shell, palette.background, {
+        Name = "ThemePattern", Position = UDim2.fromOffset(patternInset, patternInset),
+        Size = UDim2.new(1, -2 * patternInset, 1, -2 * patternInset),
+        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, Active = false,
+    })
+    self.patternShade = frame(self.patternRoot, palette.background, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = self.backgroundIntensity, Active = false, ZIndex = 3,
+    })
 
     local top = frame(self.shell, palette.rail, {
         Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, ZIndex = 3,
@@ -1183,10 +1272,10 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     })
     local sidebar = frame(navRegion, palette.rail, { Size = UDim2.new(0, 180, 1, 0) })
     round(sidebar, 16)
-    frame(sidebar, palette.rail, { Size = UDim2.new(0, 32, 1, 0), Position = UDim2.new(1, -32, 0, 0) })
+    local sidebarEdge = frame(sidebar, palette.rail, { Size = UDim2.new(0, 32, 1, 0), Position = UDim2.new(1, -32, 0, 0) })
     local mobileHeader = frame(self.shell, palette.rail, { Size = UDim2.new(1, 0, 0, 56), Visible = false })
     round(mobileHeader, 16)
-    frame(mobileHeader, palette.rail, { Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 28) })
+    local headerEdge = frame(mobileHeader, palette.rail, { Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 28) })
     local brandInset = settings.Mark and 51 or 14
     if settings.Mark then
         local mark = frame(top, palette.accentSurface, {
@@ -1270,6 +1359,20 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         BackgroundTransparency = 1, Active = false,
     })
     local gripBands = {}
+    local gripMask, gripPixels
+    if self.resizable then
+        local image
+        local ok = pcall(function()
+            image = AssetService:CreateEditableImage({Size = gripMaskSize})
+            assert(image, "Grip image budget unavailable")
+            gripPixels = buffer.create(gripMaskResolution * gripMaskResolution * 4)
+            gripMask = create("ImageLabel", gripFace, {
+                ImageContent = Content.fromObject(image), ImageColor3 = palette.control,
+                Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Active = false,
+            })
+        end)
+        if ok then style.gripImage = image elseif image then image:Destroy() end
+    end
     local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 15, UDim2.fromScale(0.52, 0.52))
     if gripGlyph then
         gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1280,11 +1383,20 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local function updateGrip()
         local fill = hovering and palette.control:Lerp(palette.text, 0.10) or palette.control
         local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
-        for _, band in ipairs(gripBands) do band.BackgroundColor3 = fill end
+        if gripMask then
+            gripMask.ImageColor3 = fill
+        else
+            for _, band in ipairs(gripBands) do
+                band.fill.BackgroundColor3 = fill
+                band.leading.BackgroundColor3 = fill
+                band.trailing.BackgroundColor3 = fill
+            end
+        end
         tintIcon(gripParts, color)
     end
     local lastGripRadius
     self.updateGripShape = function()
+        if not self.resizable then return end
         local size = self.shell.Size
         local shortestSide = math.min(size.X.Offset, size.Y.Offset)
         local radius = shortestSide > 0 and math.min(shellCorner.CornerRadius.Offset, math.floor(shortestSide / 2))
@@ -1293,21 +1405,46 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         lastGripRadius = radius
         local edge = math.max(24, radius + 10)
         gripFace.Size = UDim2.fromOffset(edge, edge)
+        if gripMask and style.gripImage and gripPixels then
+            drawResizeGripMask(gripPixels, edge, radius)
+            local ok = pcall(style.gripImage.WritePixelsBuffer, style.gripImage, Vector2.zero, gripMaskSize, gripPixels)
+            if ok then return end
+            gripMask:Destroy()
+            style.gripImage:Destroy()
+            gripMask, style.gripImage, gripPixels = nil, nil, nil
+        end
+        local function placeBand(part, x, y, width, opacity)
+            part.Position = UDim2.fromOffset(x, y)
+            part.Size = UDim2.fromOffset(math.max(0, width), 1)
+            part.BackgroundTransparency = 1 - opacity
+            part.Visible = width > 0 and opacity > 0
+        end
         for row = 1, edge do
             local band = gripBands[row]
             if not band then
-                band = frame(gripFace, palette.control, {Active = false})
+                band = {
+                    fill = frame(gripFace, palette.control, {Active = false}),
+                    leading = frame(gripFace, palette.control, {Active = false}),
+                    trailing = frame(gripFace, palette.control, {Active = false}),
+                }
                 gripBands[row] = band
             end
             local x = resizeGripSpan(edge, radius, row - 0.5)
             local _, boundary = resizeGripSpan(edge, radius, row)
-            local left = math.round(x)
-            local width = math.max(0, math.floor(boundary) - left)
-            band.Position = UDim2.fromOffset(left, row - 1)
-            band.Size = UDim2.fromOffset(width, 1)
-            band.Visible = width > 0
+            local left, right = math.ceil(x), math.floor(boundary)
+            local hasTrailing = right < edge and right > left
+            local solidRight = hasTrailing and right - 1 or right
+            placeBand(band.fill, left, row - 1, solidRight - left, 1)
+            placeBand(band.leading, left - 1, row - 1, right >= left and 1 or 0, left - x)
+            local opacity = hasTrailing and resizeGripCoverage(edge, radius, right - 0.5, row - 0.5) or 0
+            placeBand(band.trailing, solidRight, row - 1, hasTrailing and 1 or 0, opacity)
         end
-        for index = edge + 1, #gripBands do gripBands[index].Visible = false end
+        for index = edge + 1, #gripBands do
+            local band = gripBands[index]
+            band.fill.Visible = false
+            band.leading.Visible = false
+            band.trailing.Visible = false
+        end
         updateGrip()
     end
     bindAccent(style, gripFace, updateGrip)
@@ -1386,7 +1523,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self:SetNotificationPosition(notificationSettings.Position or "TopRight")
 
     self.sideSearch = frame(navRegion, palette.rail, {
-        Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(180, 51),
+        Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(180, 51), BackgroundTransparency = 1,
     })
     local searchButton = button(self.sideSearch, "", UDim2.fromOffset(158, 32), function() self:Search() end)
     searchButton.Position = UDim2.fromOffset(10, 9)
@@ -1401,7 +1538,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     })
     round(shortcut, 4)
     self.nav = scrollingFrame(navRegion, {
-        BackgroundColor3 = palette.rail, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
+        BackgroundColor3 = palette.rail, BackgroundTransparency = 1, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
         ScrollBarThickness = 2, Position = UDim2.fromOffset(4, 56), ClipsDescendants = true,
     })
     create("UIPadding", self.nav, {
@@ -1410,18 +1547,22 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     })
     self.navLayout = stack(self.nav, 3)
     self.dock = frame(navRegion, palette.rail, {
-        Size = UDim2.fromOffset(160, 38), Position = UDim2.new(0, 10, 1, -48), Visible = false,
+        Size = UDim2.fromOffset(160, 38), Position = UDim2.new(0, 10, 1, -48), Visible = false, BackgroundTransparency = 1,
     })
+    function self:RefreshNavigationSurface()
+        local textured = self.patternName ~= "Solid" and self.backgroundIntensity > 0
+        local transparency = textured and (0.30 + self.glassStrength * 0.38) * math.min(1, self.backgroundIntensity / 0.65) or 0
+        sidebar.BackgroundTransparency = transparency
+        mobileHeader.BackgroundTransparency = transparency
+        self.nav.BackgroundTransparency = self.compact and transparency or 1
+        sidebarEdge.Visible = not textured
+        headerEdge.Visible = not textured
+    end
     stack(self.dock, 4)
     self.navDivider = frame(navRegion, palette.line, {
         Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(179, 0),
     })
     self.body = frame(self.shell, palette.background, { BackgroundTransparency = 1 })
-    -- Keep procedural patterns inside the rounded shell at all corner radii.
-    local patternInset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
-    self.patternRoot = frame(self.body, palette.background, {Name = "ThemePattern", Position = UDim2.fromOffset(patternInset, patternInset), Size = UDim2.new(1,-2*patternInset,1,-2*patternInset), BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, Active = false})
-    self.glassStrength = 0.85
-    self.patternName = "Solid"
     self.title = text(self.body, "TextLabel", "", 18, {
         Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -72, 0, 38),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Heading,
@@ -1515,6 +1656,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local previousStacked = self.stacked
         local slide = moveNavigation and self.isOpen and self.style.animations and self.compact == compact
         self.compact, self.narrow, self.stacked = compact, narrow, stacked
+        self:RefreshNavigationSurface()
         self.navigationToken = (self.navigationToken or 0) + 1
         local token = self.navigationToken
         self:CloseDropdown()
@@ -1659,6 +1801,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         end
         table.clear(style.iconImages)
         if style.wheelImage then style.wheelImage:Destroy() end
+        if style.gripImage then style.gripImage:Destroy() end
         table.clear(style.corners)
         table.clear(style.accentBindings)
         table.clear(self.textRows)
@@ -1799,6 +1942,7 @@ function Window:SnapshotSettings()
         animations = self.style.animations, speed = self.style.animationSpeed, radius = self.style.cornerRadius,
         palette = self.paletteName, accent = packColor(self.style.theme.accent), surface = packColor(self.surfaceTint),
         pattern = self.patternName, glass = self.glassStrength, patternMotion = self.patternMotion ~= false,
+        backgroundIntensity = self.backgroundIntensity,
         notification = self.notificationPosition, showTabBar = not self.navigationHidden, descriptions = self.descriptionsVisible,
         activeTab = self.pendingTabName or (self.active and self.active.name), tabScroll = table.clone(self.tabOffsets),
     }}
@@ -1865,6 +2009,7 @@ function Window:ApplySettings(profile)
     if tint then self:SetSurfaceColor(tint) end
     local accent = configColor(ui.accent)
     if accent then self:SetAccentColor(accent) end
+    self:SetBackgroundIntensity(number("backgroundIntensity"))
     if type(ui.pattern) ~= "string" or not self:SetPattern(ui.pattern) then self:SetPattern(defaults.pattern) end
     self:SetGlassStrength(number("glass"))
     if type(ui.notification) ~= "string" or not self:SetNotificationPosition(ui.notification) then
@@ -2076,10 +2221,9 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
     for _, notice in ipairs(self.notices) do
         if notice.restyle then notice.restyle(false) end
     end
+    for _, tab in ipairs(self.tabs) do self:PaintTabSurface(tab, 0) end
     if self.active then
         local tab = self.active
-        if tab.stroke then animate(tab.stroke, 0.15, {Color = color}) end
-        animate(tab.button, 0.15, {BackgroundColor3 = theme.accentSurface})
         local tint = style.textColors.NavigationActive
         tab.button.TextColor3 = tint
         if tab.caption then tab.caption.TextColor3 = tint end
@@ -2106,11 +2250,29 @@ function Window:SetPalette(name: string)
     return true
 end
 
+function Window:SetBackgroundIntensity(value: number)
+    if self.destroyed then return end
+    local current = bounded(value, 0.85, 0, 1)
+    local wasVisible = self.patternRoot.Visible
+    self.backgroundIntensity = current
+    animate(self.patternShade, 0, {BackgroundTransparency = current})
+    self.patternRoot.Visible = self.patternName ~= "Solid" and current > 0
+    if wasVisible ~= self.patternRoot.Visible then
+        self:SetGlassStrength(self.glassStrength)
+    else
+        self:RefreshNavigationSurface()
+        self:QueueSave()
+    end
+    if self.backgroundSlider then self.backgroundSlider.Set(current * 100, true) end
+end
+
 function Window:SetGlassStrength(value: number)
     if self.destroyed then return end
     self.glassStrength = bounded(value, 0.85, 0, 1)
     self:QueueSave()
-    self.style.glassAmount = self.patternName == "Solid" and 0 or self.glassStrength
+    self.style.glassAmount = (self.patternName == "Solid" or self.backgroundIntensity == 0) and 0 or self.glassStrength
+    self:RefreshNavigationSurface()
+    for _, tab in ipairs(self.tabs) do self:PaintTabSurface(tab, 0) end
     for object, refresh in pairs(self.style.glassBindings) do
         if object.Parent then refresh() end
     end
@@ -2118,7 +2280,13 @@ end
 
 function Window:SetPattern(name: string)
     if self.destroyed or not table.find(patternNames, name) then return false end
-    if self.patternName ~= name then installPattern(self, name) end
+    if self.patternName ~= name then
+        installPattern(self, name)
+        if self.patternRoot.Visible and self.isOpen and self.style.animations then
+            animate(self.patternShade, 0, {BackgroundTransparency = 0})
+            animate(self.patternShade, 0.28, {BackgroundTransparency = self.backgroundIntensity})
+        end
+    end
     self:SetGlassStrength(self.glassStrength)
     if self.patternSelector then self.patternSelector.Set(name, true) end
     return true
@@ -2590,10 +2758,23 @@ function Window:RestoreNavigation(activeName, offsets)
     end
 end
 
+function Window:PaintTabSurface(tab, duration: number)
+    local palette = self.style.theme
+    local selected = self.active == tab
+    local hovering = tab.hovering == true
+    local textured = self.patternName ~= "Solid" and self.backgroundIntensity > 0
+    local transparency = textured and ((selected or hovering) and 0.15 or 0.88) or 0
+    animate(tab.button, duration, {BackgroundColor3 = selected and palette.accentSurface or hovering and palette.control or palette.rail,
+        BackgroundTransparency = transparency})
+    if tab.stroke then
+        animate(tab.stroke, duration, {Color = selected and palette.accent or palette.line,
+            Transparency = selected and 0.65 or hovering and 0.40 or 1})
+    end
+end
+
 function Window:Select(tab, preserveRestore: boolean?)
     self:CloseDropdown()
     self:ReleasePointer()
-    local palette = self.style.theme
     local changed = self.active ~= tab
     local pending = self.pendingTabName
     if changed and self.active then self:StopTabScroll(self.active, true) end
@@ -2604,13 +2785,12 @@ function Window:Select(tab, preserveRestore: boolean?)
     for _, candidate in ipairs(self.tabs) do
         local selected = candidate == tab
         candidate.page.Visible = selected
-        animate(candidate.button, 0.19, {BackgroundColor3 = selected and palette.accentSurface or palette.rail})
+        self:PaintTabSurface(candidate, 0.19)
         local tint = selected and self.style.textColors.NavigationActive or self.style.textColors.Navigation
         candidate.button.TextColor3 = tint
         if candidate.caption then candidate.caption.TextColor3 = tint end
         tintIcon(candidate.iconParts, tint)
         candidate.marker.Visible = selected
-        if candidate.stroke then animate(candidate.stroke, 0.18, {Color = selected and palette.accent or palette.line, Transparency = selected and 0.65 or 1}) end
         if selected and changed then
             candidate.marker.Size = UDim2.fromOffset(3, 6)
             candidate.marker.Position = UDim2.new(0, 3, 0.5, -3)
@@ -2642,12 +2822,8 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     local navStroke = outline(tab.button)
     navStroke.Transparency = 1
     tab.stroke = navStroke
-    tab.button.MouseEnter:Connect(function()
-        if self.active ~= tab then animate(tab.button, 0.16, {BackgroundColor3 = palette.control}); animate(navStroke, 0.16, {Transparency = 0.4}) end
-    end)
-    tab.button.MouseLeave:Connect(function()
-        if self.active ~= tab then animate(tab.button, 0.16, {BackgroundColor3 = palette.rail}); animate(navStroke, 0.16, {Transparency = 1}) end
-    end)
+    tab.button.MouseEnter:Connect(function() tab.hovering = true; self:PaintTabSurface(tab, 0.16) end)
+    tab.button.MouseLeave:Connect(function() tab.hovering = false; self:PaintTabSurface(tab, 0.16) end)
     if namedIcon and iconName then
         tab.iconParts = icon(tab.button, iconName, self.style.textColors.Navigation, 16, UDim2.new(0, 12, 0.5, -8))
         tab.caption = text(tab.button, "TextLabel", name, 13, {
@@ -4084,10 +4260,13 @@ function Library:CreateWindow(options: WindowOptions?)
         window:SetPattern(name)
     end)
     patterns:Label("Choose a background without changing your accent or interface colors.")
+    window.backgroundSlider = patterns:Slider("Background intensity", 0, 100, 5, 85, function(value)
+        window:SetBackgroundIntensity(value / 100)
+    end, {Description = "Blends the pattern into the theme across the window and sidebar."})
     local glass = themes:AddSection("Glass and motion", {Collapsible=false})
     local glassSlider = glass:Slider("Glass strength",0,100,5,85,function(value) window:SetGlassStrength(value/100) end)
     local motionToggle = glass:Toggle("Animate background",true,function(value) window:SetPatternMotion(value) end)
-    glass:Label("Higher glass strength reveals more of the pattern through cards and buttons. Solid backgrounds remain opaque.")
+    glass:Label("Glass strength controls how much of the background shows through cards and controls.")
     local settingsTab = window:AddTab("Settings", "settings", {Dock=true})
     local ui = settingsTab:AddSection("UI", {Collapsible=false})
     local scaleSlider = ui:Slider("UI size",0.25,1,0.05,window.uiScale,function(value) window:SetUIScale(value) end)

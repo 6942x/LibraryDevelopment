@@ -1047,12 +1047,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local hovering = false
     local held = false
     local function updateGrip()
-        local fill = held and palette.accentSurface or hovering and palette.control:Lerp(palette.text, 0.10) or palette.control
-        local rim = held and palette.accent or palette.line
+        local fill = hovering and palette.control:Lerp(palette.text, 0.10) or palette.control
         local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
         for _, band in ipairs(gripBands) do
             band.fill.BackgroundColor3 = fill
-            band.rim.BackgroundColor3 = rim
+            band.rim.BackgroundColor3 = palette.line
         end
         tintIcon(gripParts, color)
     end

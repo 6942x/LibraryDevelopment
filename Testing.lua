@@ -1099,7 +1099,6 @@ end
 
 local pageScrollInset = 10
 local pageContentInset = 8
-local gripRows = 24
 
 local function resizeGripSpan(edge: number, radius: number, y: number): (number, number)
     local dy = edge - y
@@ -1270,16 +1269,19 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1, Active = false,
     })
-    local gripBands = table.create(gripRows)
-    for index = 1, gripRows do
-        local band = frame(gripFace, palette.control, {Active = false})
-        local rim = frame(band, palette.line, {Size = UDim2.new(0, 1, 1, 0), Active = false})
-        gripBands[index] = {fill = band, rim = rim}
-    end
+    local gripBands = {}
     local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 15, UDim2.fromScale(0.52, 0.52))
     if gripGlyph then
         gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
         gripGlyph.ZIndex = 2
+    end
+    local hovering = false
+    local held = false
+    local function updateGrip()
+        local fill = hovering and palette.control:Lerp(palette.text, 0.10) or palette.control
+        local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
+        for _, band in ipairs(gripBands) do band.BackgroundColor3 = fill end
+        tintIcon(gripParts, color)
     end
     local lastGripRadius
     self.updateGripShape = function()
@@ -1291,31 +1293,25 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         lastGripRadius = radius
         local edge = math.max(24, radius + 10)
         gripFace.Size = UDim2.fromOffset(edge, edge)
-        for index, band in ipairs(gripBands) do
-            local top = math.floor((index - 1) * edge / gripRows)
-            local bottom = math.floor(index * edge / gripRows)
-            local x, finish = resizeGripSpan(edge, radius, 0.5 * (top + bottom))
-            local left = math.floor(x + 0.5)
-            local width = math.max(0, math.floor(finish) - left)
-            band.fill.Position = UDim2.fromOffset(left, top)
-            band.fill.Size = UDim2.fromOffset(width, bottom - top)
-            band.fill.Visible = width > 0
+        for row = 1, edge do
+            local band = gripBands[row]
+            if not band then
+                band = frame(gripFace, palette.control, {Active = false})
+                gripBands[row] = band
+            end
+            local x = resizeGripSpan(edge, radius, row - 0.5)
+            local _, boundary = resizeGripSpan(edge, radius, row)
+            local left = math.round(x)
+            local width = math.max(0, math.floor(boundary) - left)
+            band.Position = UDim2.fromOffset(left, row - 1)
+            band.Size = UDim2.fromOffset(width, 1)
+            band.Visible = width > 0
         end
-    end
-    local hovering = false
-    local held = false
-    local function updateGrip()
-        local fill = hovering and palette.control:Lerp(palette.text, 0.10) or palette.control
-        local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
-        for _, band in ipairs(gripBands) do
-            band.fill.BackgroundColor3 = fill
-            band.rim.BackgroundColor3 = palette.line
-        end
-        tintIcon(gripParts, color)
+        for index = edge + 1, #gripBands do gripBands[index].Visible = false end
+        updateGrip()
     end
     bindAccent(style, gripFace, updateGrip)
     self.updateGripShape()
-    updateGrip()
     self.grip.MouseEnter:Connect(function()
         hovering = true
         updateGrip()
@@ -1974,8 +1970,10 @@ function Window:SetOpen(visible: boolean)
         if self.active then self:ScheduleTabScroll(self.active) end
         self:AnimatePresentation(true)
     else
-        if self.active and self.active.pendingScroll == nil then
-            self.active.pendingScroll = self.tabOffsets[self.active.name]
+        if self.active then
+            local tab = self.active
+            if tab.pendingScroll == nil then tab.pendingScroll = self.tabOffsets[tab.name] end
+            self:StopTabScroll(tab, true)
         end
         self:ReleasePointer()
         if self.bindCapture then local callback = self.bindCapture; self.bindCapture = nil; callback(nil) end
@@ -2513,8 +2511,7 @@ function Window:Search()
                     record.section:SetCollapsed(false)
                     local function reveal()
                         if self.destroyed or self.active ~= record.tab or not record.row.Parent then return end
-                        record.tab.pendingScroll = nil
-                        record.tab.scrollTicket = (record.tab.scrollTicket or 0) + 1
+                        self:StopTabScroll(record.tab, false)
                         local page = record.tab.page
                         local topOffset = (record.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / self.uiScale + page.CanvasPosition.Y - 12
                         animate(page, 0.26, {CanvasPosition = Vector2.new(0, math.clamp(topOffset, 0, math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)))})
@@ -2534,18 +2531,36 @@ function Window:Search()
     self:OpenList("Search controls", entries)
 end
 
+function Window:StopTabScroll(tab, keepTarget: boolean)
+    tab.scrollTicket = (tab.scrollTicket or 0) + 1
+    if tab.restoringScroll then
+        tab.restoringScroll = false
+        animate(tab.page, 0, {CanvasPosition = tab.page.CanvasPosition})
+    end
+    if not keepTarget then tab.pendingScroll = nil end
+end
+
 function Window:ScheduleTabScroll(tab)
-    if tab.pendingScroll == nil or self.active ~= tab or not self.isOpen then return end
+    if tab.pendingScroll == nil or tab.restoringScroll or self.active ~= tab or not self.isOpen then return end
     tab.scrollTicket = (tab.scrollTicket or 0) + 1
     local ticket = tab.scrollTicket
     task.delay(0.12, function()
         if self.destroyed or not self.isOpen or self.active ~= tab or tab.scrollTicket ~= ticket then return end
         local page = tab.page
-        if tab.pendingScroll == nil or page.AbsoluteWindowSize.Y <= 0 then return end
-        if tab.pendingScroll > 0 and page.AbsoluteCanvasSize.Y <= page.AbsoluteWindowSize.Y then return end
-        page.CanvasPosition = Vector2.new(0, tab.pendingScroll)
-        tab.pendingScroll = nil
-        self.tabOffsets[tab.name] = math.max(0, page.CanvasPosition.Y)
+        local requested = tab.pendingScroll
+        if requested == nil or page.AbsoluteWindowSize.Y <= 0 then return end
+        local maximum = math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)
+        if requested > 0 and maximum == 0 then return end
+        local goal = math.min(requested, maximum)
+        local distance = math.abs(goal - page.CanvasPosition.Y)
+        local duration = distance > 1 and math.clamp(0.24 + distance / 2400, 0.24, 0.58) or 0
+        tab.restoringScroll = true
+        animate(page, duration, {CanvasPosition = Vector2.new(0, goal)}, Enum.EasingStyle.Cubic, function()
+            if self.destroyed or tab.scrollTicket ~= ticket then return end
+            tab.restoringScroll = false
+            tab.pendingScroll = nil
+            self.tabOffsets[tab.name] = math.max(0, page.CanvasPosition.Y)
+        end, Enum.EasingDirection.InOut)
     end)
 end
 
@@ -2562,8 +2577,8 @@ function Window:RestoreNavigation(activeName, offsets)
     self.restoredTabSelected = false
     local target
     for _, tab in ipairs(self.tabs) do
+        self:StopTabScroll(tab, false)
         tab.pendingScroll = self.tabOffsets[tab.name] or 0
-        tab.scrollTicket = (tab.scrollTicket or 0) + 1
         if tab.name == self.pendingTabName then target = tab end
     end
     if target then
@@ -2581,6 +2596,7 @@ function Window:Select(tab, preserveRestore: boolean?)
     local palette = self.style.theme
     local changed = self.active ~= tab
     local pending = self.pendingTabName
+    if changed and self.active then self:StopTabScroll(self.active, true) end
     if not preserveRestore then self.pendingTabName = nil end
     if changed and tab.pendingScroll == nil then tab.pendingScroll = self.tabOffsets[tab.name] end
     self.active = tab
@@ -2674,12 +2690,26 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     local page = tab.page
     page:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function() self:ScheduleTabScroll(tab) end)
     page:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() self:ScheduleTabScroll(tab) end)
-    page:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+    local function recordScroll()
         if self.active ~= tab or tab.pendingScroll ~= nil or not self.isOpen then return end
         local position = page.CanvasPosition.Y
         if position < 0 or position == (self.tabOffsets[name] or 0) then return end
         self.tabOffsets[name] = position
         self:QueueSave()
+    end
+    local function interruptScroll()
+        if self.active == tab and self.isOpen and tab.pendingScroll ~= nil then
+            self:StopTabScroll(tab, false)
+            recordScroll()
+        end
+    end
+    page:GetPropertyChangedSignal("CanvasPosition"):Connect(recordScroll)
+    page.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseWheel then interruptScroll() end
+    end)
+    page.InputBegan:Connect(function(input)
+        local kind = input.UserInputType
+        if kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1 then interruptScroll() end
     end)
     table.insert(self.tabs, tab)
     if name == self.pendingTabName then

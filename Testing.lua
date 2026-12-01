@@ -828,8 +828,9 @@ end
 function Window:PlaceTooltip()
     if not self.tooltipSource then return end
     local scale = math.max(0.01, self.openScale.Scale)
-    local inset = GuiService:GetGuiInset()
-    local point = (UserInputService:GetMouseLocation() - inset - self.shell.AbsolutePosition) / scale
+    local deviceOrigin = GuiService:GetInsetArea(self.gui.ScreenInsets).Min
+    local windowOrigin = self.shell.AbsolutePosition - self.viewport.AbsolutePosition
+    local point = (UserInputService:GetMouseLocation() - deviceOrigin - windowOrigin) / scale
     local size = Vector2.new(self.tooltip.Size.X.Offset, self.tooltip.Size.Y.Offset)
     local x, y = tooltipPosition(point, self.shell.AbsoluteSize / scale, size)
     self.tooltip.Position = UDim2.fromOffset(x, y)
@@ -911,7 +912,8 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local existing = parent:FindFirstChild(guiName)
     if existing then existing:Destroy() end
     self.gui = create("ScreenGui", parent, {
-        Name = guiName, ResetOnSpawn = false, Enabled = true, DisplayOrder = math.round(bounded(settings.DisplayOrder, 100, 0, 10000)), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        Name = guiName, ResetOnSpawn = false, Enabled = true, DisplayOrder = math.round(bounded(settings.DisplayOrder, 100, 0, 10000)),
+        ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     windowStyles[self.gui] = style
     local camera = workspace.CurrentCamera
@@ -1384,21 +1386,29 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
 end
 
 local function fitAxis(viewport: number, preferred: number, minimum: number, maximum: number, maximized: boolean): number
-    local available = math.max(1, viewport - 24)
+    local available = math.max(1, math.floor(viewport))
     if maximized then return available end
     local upper = math.min(available, math.max(1, maximum))
     local lower = math.min(upper, math.max(1, minimum))
     return math.round(math.clamp(preferred, lower, upper))
 end
 
+local function fittedOrigin(origin: number, extent: number, viewport: number): number
+    return math.clamp(origin, 0, math.max(0, viewport - extent))
+end
+
+local function fittedCenter(center: number, extent: number, viewport: number): number
+    return fittedOrigin(center - extent / 2, extent, viewport) + math.min(extent, viewport) / 2
+end
+
 function Window:PositionLauncher(center: Vector2?)
     if self.destroyed or not self.launcher then return end
     local size = self.viewport.AbsoluteSize
     if size.X <= 0 or size.Y <= 0 then return end
-    local p = center or self.launcherCenter or Vector2.new(size.X - 40, size.Y / 2)
-    local margin = 32
-    local x = size.X < 2*margin and size.X/2 or math.clamp(p.X, margin, size.X-margin)
-    local y = size.Y < 2*margin and size.Y/2 or math.clamp(p.Y, margin, size.Y-margin)
+    local width, height = self.launcher.Size.X.Offset, self.launcher.Size.Y.Offset
+    local p = center or self.launcherCenter or Vector2.new(size.X - width / 2 - 16, size.Y / 2)
+    local x = fittedCenter(p.X, width, size.X)
+    local y = fittedCenter(p.Y, height, size.Y)
     self.launcher.Position = UDim2.fromOffset(x, y)
     if center or self.launcherCenter then self.launcherCenter = Vector2.new(x, y) end
 end
@@ -1411,15 +1421,16 @@ function Window:FitWindow()
     local scale = self.uiScale
     local gripSize = math.max(44, math.ceil(28 / scale))
     self.grip.Size = UDim2.fromOffset(gripSize, gripSize)
-    local width = fitAxis((viewport.X - 24) / scale + 24, self.preferredSize.X, self.minSize.X, self.maxSize.X, self.maximized)
-    local height = fitAxis((viewport.Y - 24) / scale + 24, self.preferredSize.Y, self.minSize.Y, self.maxSize.Y, self.maximized)
+    local width = fitAxis(viewport.X / scale, self.preferredSize.X, self.minSize.X, self.maxSize.X, self.maximized)
+    local height = fitAxis(viewport.Y / scale, self.preferredSize.Y, self.minSize.Y, self.maxSize.Y, self.maximized)
     local w, h = width * scale, height * scale
     local position = self.windowPosition
     local left = viewport.X * position.X.Scale + position.X.Offset - w / 2
     local top = viewport.Y * position.Y.Scale + position.Y.Offset - h / 2
     if self.manualOrigin and not self.maximized then left, top = self.manualOrigin.X, self.manualOrigin.Y end
-    left = math.clamp(left, 12, math.max(12, viewport.X - w - 12))
-    top = math.clamp(top, 12, math.max(12, viewport.Y - h - 12))
+    left = fittedOrigin(left, w, viewport.X)
+    top = fittedOrigin(top, h, viewport.Y)
+    if self.manualOrigin and not self.maximized then self.manualOrigin = Vector2.new(left, top) end
     self.shell.Size = UDim2.fromOffset(width, height)
     self.shell.Position = UDim2.fromOffset(left + w / 2, top + h / 2)
     if self.Resize then self:Resize() end

@@ -78,6 +78,24 @@ local function surface(parent: Instance)
     return outline(parent)
 end
 
+local uiFontNames = {"Default", "Builder Sans", "Gotham", "Source Sans", "Arial", "Nunito", "Roboto Mono"}
+local uiFonts = {
+    ["Builder Sans"] = {regular = Enum.Font.BuilderSans, strong = Enum.Font.BuilderSansBold},
+    Gotham = {regular = Enum.Font.GothamMedium, strong = Enum.Font.GothamBold},
+    ["Source Sans"] = {regular = Enum.Font.SourceSans, strong = Enum.Font.SourceSansBold},
+    Arial = {regular = Enum.Font.Arial, strong = Enum.Font.ArialBold},
+    Nunito = {regular = Enum.Font.Nunito, strong = Enum.Font.Nunito},
+    ["Roboto Mono"] = {regular = Enum.Font.RobotoMono, strong = Enum.Font.RobotoMono},
+}
+
+local function fontForRole(style, role: string)
+    local selected = uiFonts[style.fontChoice or "Default"]
+    if selected then return role == "Bold" and selected.strong or selected.regular end
+    if role == "Bold" then return Enum.Font.GothamBold end
+    if role == "Medium" then return Enum.Font.GothamMedium end
+    return style.font
+end
+
 local function text(parent: Instance, className: string, value: string, size: number, props: Properties?)
     local style = styleFor(parent)
     local properties: Properties = {
@@ -90,7 +108,19 @@ local function text(parent: Instance, className: string, value: string, size: nu
         BorderSizePixel = 0,
     }
     for key, setting in pairs(props or {}) do properties[key] = setting end
-    return create(className, parent, properties)
+    local explicit = props and props.Font
+    local role
+    if not explicit then
+        role = "Body"
+    elseif explicit == Enum.Font.GothamBold then
+        role = "Bold"
+    elseif explicit == Enum.Font.GothamMedium then
+        role = "Medium"
+    end
+    if role then properties.Font = fontForRole(style, role) end
+    local object = create(className, parent, properties)
+    if role then object:SetAttribute("GraphiteFontRole", role) end
+    return object
 end
 
 local function frame(parent: Instance, color: Color3, props: Properties?)
@@ -541,6 +571,7 @@ type WindowOptions = {
     SettingsId: string?,
     SettingsStorage: {Read: (string) -> string?, Write: (string, string) -> boolean?}?,
     ShowLauncher: boolean?,
+    AutoHide: boolean?,
 }
 
 type NotificationOptions = {
@@ -1004,7 +1035,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local notificationSettings = settings.Notifications or {}
     local margin = notificationSettings.Offset or Vector2.new(14, 14)
     local style = {
-        theme = palette, textColors = textColors, font = settings.Font or Enum.Font.GothamMedium,
+        theme = palette, textColors = textColors, font = settings.Font or Enum.Font.GothamMedium, fontChoice = "Default",
         textScale = bounded(settings.TextScale, 1, 0.9, 1.2),
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
         animations = settings.Animations ~= false, iconImages = {},
@@ -1024,7 +1055,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         maxSize = settings.MaxSize or Vector2.new(1280, 900),
         resizable = settings.Resizable ~= false,
         maximized = false, navigationHidden = false, descriptionsVisible = false,
-        uiScale = 1, launcherEnabled = settings.ShowLauncher ~= false,
+        uiScale = 1, launcherEnabled = settings.ShowLauncher ~= false, autoHide = settings.AutoHide == true,
         mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled, toggleKeys = toggleKeys,
     }, Window)
     local existing = parent:FindFirstChild(guiName)
@@ -1042,7 +1073,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     })
     self.shell = frame(self.viewport, palette.background, {
         Size = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = self.windowPosition, ClipsDescendants = true,
+        Position = self.windowPosition, ClipsDescendants = true, Visible = false,
     })
     round(self.shell, 16)
     surface(self.shell)
@@ -1508,7 +1539,6 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     end)
     self:FitWindow()
     self:Resize()
-    self:SetOpen(settings.OpenOnLoad ~= false)
     return self
 end
 
@@ -1638,6 +1668,7 @@ function Window:SnapshotSettings()
     return {version = 1, values = values, ui = {
         size = packVector(self.preferredSize), origin = packVector(self.manualOrigin), launcher = packVector(self.launcherCenter),
         scale = self.uiScale, showLauncher = self.launcherEnabled, toggleKeys = keys,
+        autoHide = self.autoHide, font = self.style.fontChoice,
         animations = self.style.animations, speed = self.style.animationSpeed, radius = self.style.cornerRadius,
         palette = self.paletteName, accent = packColor(self.style.theme.accent), surface = packColor(self.surfaceTint),
         pattern = self.patternName, glass = self.glassStrength, patternMotion = self.patternMotion ~= false,
@@ -1686,6 +1717,8 @@ function Window:ApplySettings(profile)
     self:SetAnimationSpeed(number("speed"))
     self:SetCornerRadius(number("radius"))
     self:SetLauncherVisible(bool("showLauncher"))
+    self:SetAutoHide(bool("autoHide"))
+    if not self:SetFont(ui.font) then self:SetFont(defaults.font) end
     self:SetTabBarVisible(bool("showTabBar"))
     self:SetDescriptionsVisible(bool("descriptions"))
     self:SetPatternMotion(bool("patternMotion"))
@@ -1783,8 +1816,29 @@ end
 function Window:SetLauncherVisible(enabled: boolean)
     self.launcherEnabled = enabled == true
     if self.launcherToggle then self.launcherToggle.Set(self.launcherEnabled, true) end
-    self.launcher.Visible = self.launcherEnabled and not self.isOpen
+    self.launcher.Visible = self.launcherEnabled and self.isOpen == false
     self:QueueSave()
+end
+
+function Window:SetAutoHide(enabled: boolean)
+    if self.destroyed then return end
+    self.autoHide = enabled == true
+    if self.autoHideToggle then self.autoHideToggle.Set(self.autoHide, true) end
+    self:QueueSave()
+end
+
+function Window:SetFont(name: string?)
+    if self.destroyed or (name ~= "Default" and not uiFonts[name]) then return false end
+    if self.style.fontChoice == name then return true end
+    self.style.fontChoice = name
+    self:HideTooltip()
+    for _, object in ipairs(self.gui:GetDescendants()) do
+        local role = object:GetAttribute("GraphiteFontRole")
+        if role then object.Font = fontForRole(self.style, role) end
+    end
+    if self.fontSelector then self.fontSelector.Set(name, true) end
+    self:QueueSave()
+    return true
 end
 
 function Window:SetAnimations(enabled: boolean)
@@ -2036,6 +2090,10 @@ function Window:Notify(options: NotificationOptions)
         slot.Size = UDim2.new(1, 0, 0, h + 4)
     end
     slot:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    message:GetPropertyChangedSignal("Font"):Connect(function()
+        lastWidth = -1
+        fit()
+    end)
     fit()
     local function stopTimer()
         if notice.timer then task.cancel(notice.timer); notice.timer = nil end
@@ -2525,6 +2583,7 @@ local function addControlDescription(owner, row: GuiObject, label: TextLabel, wi
         place()
     end
     row:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeDescription)
+    description:GetPropertyChangedSignal("Font"):Connect(resizeDescription)
     setVisible = update
     label:GetPropertyChangedSignal("TextBounds"):Connect(place)
     label:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
@@ -2590,6 +2649,7 @@ function Section:Label(value: string, options: LabelOptions?)
         row.Size = UDim2.new(1, 0, 0, h + 18)
     end
     label:GetPropertyChangedSignal("Text"):Connect(fitLabel)
+    label:GetPropertyChangedSignal("Font"):Connect(fitLabel)
     row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitLabel)
     fitLabel()
     return label
@@ -2943,7 +3003,9 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         placeHeader()
         fit(false)
     end)
+    nameLabel:GetPropertyChangedSignal("Font"):Connect(placeHeader)
     if description then
+        description:GetPropertyChangedSignal("Font"):Connect(function() fit(false) end)
         local record = owner.records[#owner.records]
         record.setDescription = function(visible)
             showDescription = visible == true
@@ -3574,6 +3636,9 @@ function Library:CreateWindow(options: WindowOptions?)
     local launcherToggle = ui:Toggle("Show floating button", window.launcherEnabled, function(value)
         window:SetLauncherVisible(value)
     end, {Description = "Shows the draggable reopen button when minimized. Without it, use your shortcut or a two-finger tap."})
+    window.autoHideToggle = ui:Toggle("Auto Hide UI", window.autoHide, function(value)
+        window:SetAutoHide(value)
+    end, {Description = "Start minimized the next time this UI runs."})
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
     local display = settingsTab:AddSection("Display")
     local descriptionsToggle = display:Toggle("Descriptions", window.descriptionsVisible, function(value) window:SetDescriptionsVisible(value) end)
@@ -3582,6 +3647,9 @@ function Library:CreateWindow(options: WindowOptions?)
         "TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight",
     }, window.notificationPosition, function(value) window:SetNotificationPosition(value) end)
     local colors = settingsTab:AddSection("Appearance")
+    window.fontSelector = colors:Dropdown("Font", uiFontNames, window.style.fontChoice, function(value)
+        window:SetFont(value)
+    end, {Description = "Changes the typeface across the interface."})
     local radiusSlider = colors:Slider("Corner radius", 0, 24, 1, window.style.cornerRadius, function(value) window:SetCornerRadius(value) end)
     window.accentPicker = colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
     window.surfacePicker = colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
@@ -3623,6 +3691,7 @@ function Library:CreateWindow(options: WindowOptions?)
     else
         storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")
     end
+    window:SetOpen(settings.OpenOnLoad ~= false and not window.autoHide)
     return window
 end
 

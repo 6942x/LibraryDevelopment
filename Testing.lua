@@ -522,7 +522,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Size = UDim2.fromOffset(160, 38), Position = UDim2.new(0, 10, 1, -48), Visible = false,
     })
     self.navDivider = frame(self.shell, palette.line, {
-        Size = UDim2.new(0, 1, 1, -56), Position = UDim2.fromOffset(179, 56),
+        Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(179, 0),
     })
     self.body = frame(self.shell, palette.background, { BackgroundTransparency = 1 })
     self.title = text(self.body, "TextLabel", "", 18, {
@@ -600,7 +600,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         self.navLayout.FillDirection = compact and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         self.nav.ScrollingDirection = compact and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y
         self.nav.AutomaticCanvasSize = compact and Enum.AutomaticSize.X or Enum.AutomaticSize.Y
-        self.navDivider.Visible = not compact and not navigationHidden
+        self.navDivider.Visible = not navigationHidden
+        self.navDivider.Size = compact and UDim2.new(1, 0, 0, 1) or UDim2.new(0, 1, 1, 0)
+        self.navDivider.Position = compact and UDim2.fromOffset(0, 111) or UDim2.fromOffset(179, 0)
         local left = (compact or navigationHidden) and 0 or 180
         local topInset = navigationHidden and 56 or compact and 112 or 0
         self.body.Position = UDim2.fromOffset(left, topInset)
@@ -731,11 +733,7 @@ function Window:SetDescriptionsVisible(visible: boolean)
     self.descriptionsVisible = visible
     tintIcon(self.descriptionIcon, visible and self.style.theme.accent or self.style.textColors.Muted)
     for _, record in ipairs(self.records) do
-        if record.description then
-            record.description.Visible = visible
-            record.row.AutomaticSize = visible and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
-            record.label.Size = UDim2.new(1, -record.controlWidth - 8, visible and 0 or 1, visible and 30 or 0)
-        end
+        if record.setDescription then record.setDescription(visible) end
     end
 end
 
@@ -1091,6 +1089,8 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     return tab
 end
 
+local cardInset = 12
+
 function Tab:AddSection(title: string, options: SectionOptions?)
     local settings = options or {}
     local palette = self.owner.style.theme
@@ -1122,7 +1122,7 @@ function Tab:AddSection(title: string, options: SectionOptions?)
     round(section.card, 10)
     create("UIPadding", section.card, { PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2) })
     section.content = frame(section.card, palette.card, {
-        Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 0, 0),
+        Position = UDim2.fromOffset(cardInset, 0), Size = UDim2.new(1, -2 * cardInset, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })
     stack(section.content, 0)
@@ -1137,16 +1137,64 @@ function Section:SetCollapsed(collapsed: boolean)
     if self.indicator then self.indicator.Rotation = collapsed and 0 or 180 end
 end
 
-function Section:Row(title: string, width: number, options: ControlOptions?)
-    local palette = self.tab.owner.style.theme
+local function addControlDescription(owner, row: GuiObject, label: TextLabel, width: number, title: string, copy: string, slider: boolean)
+    local shown = false
+    local description = text(row, "TextLabel", copy, 12, {
+        Size = UDim2.new(1, slider and 0 or -width - 8, 0, 0),
+        Position = UDim2.fromOffset(0, slider and 70 or 28),
+        AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = owner.style.textColors.Muted, Visible = false,
+    })
+    create("UIPadding", description, { PaddingBottom = UDim.new(0, 7) })
+    local setVisible
+    local help = button(row, "", UDim2.fromOffset(26, 28), function() setVisible(not shown) end)
+    help.Name = title .. " Description"
+    styleButton(help, true)
+    local parts = icon(help, "info", owner.style.textColors.Muted, 15, UDim2.fromOffset(6, 6))
+    for _, part in ipairs(parts or {}) do
+        bindAccent(owner.style, part, function(object, color)
+            if shown then tintIconPart(object, color) end
+        end)
+    end
+    local function place()
+        local measured = math.min(label.TextBounds.X, label.AbsoluteSize.X)
+        local fraction = measured / math.max(1, row.AbsoluteSize.X)
+        local titleHeight = slider and 32 or shown and 29 or 44
+        help.Position = UDim2.new(fraction, 2, 0, math.floor((titleHeight - 28) / 2))
+    end
+    local function update(visible: boolean)
+        shown = visible
+        description.Visible = visible
+        row.AutomaticSize = visible and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
+        label.Size = UDim2.new(1, -width - 36, 0, slider and 32 or visible and 29 or 44)
+        tintIcon(parts, visible and owner.style.theme.accent or owner.style.textColors.Muted)
+        place()
+    end
+    setVisible = update
+    label:GetPropertyChangedSignal("TextBounds"):Connect(place)
+    label:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+    update(owner.descriptionsVisible)
+    return update
+end
+
+function Section:Row(title: string, width: number, options: ControlOptions?, slider: boolean?)
+    local owner = self.tab.owner
+    local palette = owner.style.theme
     self.size += 1
-    local row = frame(self.content, palette.card, { Size = UDim2.new(1, 0, 0, 44), LayoutOrder = self.size })
-    row.BackgroundTransparency = 1
+    local row = frame(self.content, palette.card, {
+        Size = UDim2.new(1, 0, 0, slider and 70 or 44),
+        LayoutOrder = self.size, BackgroundTransparency = 1,
+    })
     if width > 0 and self.size > 1 then
-        frame(row, palette.line, { Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.45 })
+        frame(row, palette.line, {
+            Position = UDim2.fromOffset(-cardInset, 0),
+            Size = UDim2.new(1, 2 * cardInset, 0, 1),
+            BackgroundTransparency = 0.45,
+        })
     end
     local label = text(row, "TextLabel", title, 13, {
-        Size = UDim2.new(1, -width - 8, 1, 0), TextXAlignment = Enum.TextXAlignment.Left,
+        Size = UDim2.new(1, -width - 8, slider and 0 or 1, slider and 32 or 0),
+        TextXAlignment = Enum.TextXAlignment.Left,
     })
     if width == 0 then
         label.Size = UDim2.new(1, 0, 0, 0)
@@ -1156,22 +1204,11 @@ function Section:Row(title: string, width: number, options: ControlOptions?)
         row.Size = UDim2.new(1, 0, 0, 4)
         row.AutomaticSize = Enum.AutomaticSize.Y
     end
-    local owner = self.tab.owner
-    local description
+    local setDescription
     if options and options.Description and options.Description ~= "" then
-        if owner.descriptionsVisible then
-            label.Size = UDim2.new(1, -width - 8, 0, 30)
-            row.AutomaticSize = Enum.AutomaticSize.Y
-        end
-        description = text(row, "TextLabel", options.Description, 12, {
-            Size = UDim2.new(1, -width - 8, 0, 0), Position = UDim2.fromOffset(0, 28),
-            AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
-            TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = owner.style.textColors.Muted,
-            Visible = owner.descriptionsVisible,
-        })
-        create("UIPadding", description, { PaddingBottom = UDim.new(0, 7) })
+        setDescription = addControlDescription(owner, row, label, width, title, options.Description, slider == true)
     end
-    table.insert(owner.records, { tab = self.tab, section = self, title = title, row = row, description = description, label = label, controlWidth = width })
+    table.insert(owner.records, { tab = self.tab, section = self, title = title, row = row, setDescription = setDescription })
     return row, label
 end
 
@@ -1399,14 +1436,12 @@ local function sliderValue(value: number, minimum: number, maximum: number, step
     return math.clamp(minimum + math.round((value - minimum) / step) * step, minimum, maximum)
 end
 
-function Section:Slider(title: string, minimum: number, maximum: number, step: number, initial: number, onChanged: (number) -> ())
+function Section:Slider(title: string, minimum: number, maximum: number, step: number, initial: number, onChanged: (number) -> (), options: ControlOptions?)
     assert(minimum < maximum and minimum > -math.huge and maximum < math.huge, "Slider requires a finite increasing range")
     assert(step > 0 and step < math.huge, "Slider step must be positive and finite")
     local owner = self.tab.owner
     local palette = owner.style.theme
-    local row, titleLabel = self:Row(title, 100)
-    row.Size = UDim2.new(1, 0, 0, 70)
-    titleLabel.Size = UDim2.new(1, -106, 0, 32)
+    local row = self:Row(title, 100, options, true)
     local value = sliderValue(initial == initial and initial or minimum, minimum, maximum, step)
     local readout = text(row, "TextLabel", "", 13, {
         Size = UDim2.fromOffset(40, 30), Position = UDim2.new(1, -68, 0, 1),
@@ -1689,9 +1724,9 @@ local function makeColorPicker(owner)
     end
 end
 
-function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3) -> ())
+function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3) -> (), options: ControlOptions?)
     local owner = self.tab.owner
-    local row = self:Row(title, 46)
+    local row = self:Row(title, 46, options)
     local color = initial
     local swatch
     local target = button(row, "", UDim2.fromOffset(44, 44), function()

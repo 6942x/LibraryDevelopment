@@ -1244,6 +1244,7 @@ function KeySystem:Open(options)
         ColorSequenceKeypoint.new(1, Color3.new(0.18, 0.18, 0.18)),
     })
     local loadingRimGradient
+    local sidePanels = {}
     local scale = create("UIScale", panel, { Scale = 1 })
     local closed, busy, opening = false, false, true
     local closing = false
@@ -1318,6 +1319,9 @@ function KeySystem:Open(options)
             rimGradient.Rotation = borderAngle
             if loadingRimGradient then
                 loadingRimGradient.Rotation = borderAngle
+            end
+            for _, item in ipairs(sidePanels) do
+                item.gradient.Rotation = borderAngle
             end
         end)
     end
@@ -1464,6 +1468,7 @@ function KeySystem:Open(options)
         closing = true
         token += 1
         local transition = token
+        restoreInterfaces()
         if input then
             input:ReleaseFocus()
         end
@@ -1482,7 +1487,11 @@ function KeySystem:Open(options)
             closing = false
             visible = false
             root.Visible = false
-            restoreInterfaces()
+            panel.Visible = false
+            loading.Visible = false
+            for _, item in ipairs(sidePanels) do
+                item.card.Visible = false
+            end
             if launcher then
                 launcher.Visible = options.ShowLauncher ~= false
             end
@@ -1496,10 +1505,10 @@ function KeySystem:Open(options)
             pendingBlur:Cancel()
             pendingBlur:Destroy()
         end
-        animate(root, 0.18, { BackgroundTransparency = 1 })
+        animate(root, 0.12, { BackgroundTransparency = 1 })
         animate(scale, 0.18, { Scale = scale.Scale * 0.97 })
-        animate(panel, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad)
-        tweenBlur(0, 0.24, finish)
+        tweenBlur(0, 0.16)
+        animate(panel, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, finish)
     end
 
     local function actionButton(copy, glyph, x, y, w, h, callback, tint, iconColor, quiet)
@@ -2006,6 +2015,7 @@ function KeySystem:Open(options)
         drag = nil
         launcher.Visible = false
         root.Visible = true
+        panel.Visible = true
         hideInterfaces()
         loading.Visible = false
         displayHeight = height
@@ -2040,7 +2050,6 @@ function KeySystem:Open(options)
             end
         end
     end)
-    local sidePanels = {}
     local function sidePanel(title, glyph, sideWidth, side)
         local card = create("CanvasGroup", root, {
             BackgroundColor3 = theme.background,
@@ -2052,10 +2061,17 @@ function KeySystem:Open(options)
         })
         round(card, 12)
         local border = surface(card)
-        border.Color = theme.line
-        border.Transparency = 0.35
+        border.Color = accent
+        border.Thickness = rim.Thickness
+        border.Transparency = rim.Transparency
+        local gradient = border:FindFirstChildWhichIsA("UIGradient")
+        gradient.Color = rimGradient.Color
+        gradient.Rotation = rimGradient.Rotation
         local cardScale = create("UIScale", card, { Scale = scale.Scale })
-        table.insert(sidePanels, { card = card, scale = cardScale, width = sideWidth, side = side })
+        table.insert(
+            sidePanels,
+            { card = card, scale = cardScale, width = sideWidth, side = side, gradient = gradient }
+        )
         icon(card, glyph, accent, 15, UDim2.fromOffset(14, 17))
         text(card, "TextLabel", title, 12, {
             Position = UDim2.fromOffset(37, 10),
@@ -2176,7 +2192,7 @@ function KeySystem:Open(options)
     updateSides = function()
         panel.Position = UDim2.new(0.5, layoutShift.Value * scale.Scale, 0.5, 0)
         for _, item in ipairs(sidePanels) do
-            item.card.Visible = not compact and sideVisibility.Value > 0.001
+            item.card.Visible = visible and not compact and sideVisibility.Value > 0.001
             item.card.GroupTransparency = 1 - (1 - panel.GroupTransparency) * sideVisibility.Value
             item.scale.Scale = scale.Scale
             item.card.Position = UDim2.new(

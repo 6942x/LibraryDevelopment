@@ -1232,6 +1232,18 @@ local function drawResizeGripMask(pixels: buffer, edge: number, radius: number)
     end
 end
 
+local function highResolutionImage(content: string): string
+    if content:sub(1, 11) ~= "rbxthumb://" then return content end
+    local kind = content:match("[?&]type=([^&]+)") or content:match("^rbxthumb://type=([^&]+)")
+    local supported = kind == "Asset" or kind == "Avatar" or kind == "AvatarBust"
+        or kind == "AvatarHeadShot" or kind == "BundleThumbnail"
+    local width = tonumber(content:match("[?&]w=(%d+)"))
+    local height = tonumber(content:match("[?&]h=(%d+)"))
+    if not supported or not width or not height or width ~= height or width >= 420 then return content end
+    local upgraded = content:gsub("([?&]w=)%d+", "%1420"):gsub("([?&]h=)%d+", "%1420")
+    return upgraded
+end
+
 function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local settings = options or {}
     local guiName = settings.Id or "CustomScriptUI"
@@ -1327,7 +1339,8 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local brandInset = (logo or settings.Mark) and 51 or 14
     if logo then
         local image = create("ImageLabel", top, {
-            Name = "Logo", Image = logo, BackgroundTransparency = 1,
+            Name = "Logo", Image = highResolutionImage(logo), BackgroundTransparency = 1,
+            ResampleMode = Enum.ResamplerMode.Default,
             ImageColor3 = Color3.new(1, 1, 1), ScaleType = Enum.ScaleType.Crop,
             Position = UDim2.fromOffset(13, 12), Size = UDim2.fromOffset(28, 28),
             BorderSizePixel = 0,
@@ -1550,7 +1563,8 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local launcherImage = type(settings.LauncherImage) == "string" and settings.LauncherImage:find("%S") and settings.LauncherImage or nil
     if launcherImage then
         local image = create("ImageLabel", self.launcher, {
-            Name = "LauncherImage", Image = launcherImage, Size = UDim2.fromScale(1, 1),
+            Name = "LauncherImage", Image = highResolutionImage(launcherImage), Size = UDim2.fromScale(1, 1),
+            ResampleMode = Enum.ResamplerMode.Default,
             BackgroundTransparency = 1, ImageColor3 = Color3.new(1, 1, 1),
             ScaleType = Enum.ScaleType.Crop, BorderSizePixel = 0, Active = false, ZIndex = 31,
         })

@@ -5,7 +5,6 @@
 -- Inline single-select / multi-select dropdowns and two-column component lab.
 -- Visual inspiration: https://uiverse.io/adamgiebl/wise-moth-35 (adamgiebl)
 -- Native Luau styling; no CSS or third-party code downloaded.
--- No network requests, remote events, gameplay changes, or persistent storage.
 -- Controls change only this interface and temporary example values.
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -554,6 +553,9 @@ type WindowOptions = {
     Title: string?,
     Subtitle: string?,
     Mark: string?,
+    Logo: string?,
+    LogoShape: ("Circle" | "Rounded")?,
+    LogoCornerRadius: number?,
     Id: string?,
     OpenOnLoad: boolean?,
     ToggleKeys: {Enum.KeyCode}?,
@@ -583,6 +585,9 @@ type WindowOptions = {
     ShowLauncher: boolean?,
     AutoHide: boolean?,
     CompactText: boolean?,
+    AutoExecuteOnTeleport: boolean?,
+    AutoRejoin: boolean?,
+    TeleportScript: string?,
 }
 
 type NotificationOptions = {
@@ -1315,8 +1320,20 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local mobileHeader = frame(self.shell, palette.rail, { Size = UDim2.new(1, 0, 0, 56), Visible = false })
     round(mobileHeader, 16)
     local headerEdge = frame(mobileHeader, palette.rail, { Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 28) })
-    local brandInset = settings.Mark and 51 or 14
-    if settings.Mark then
+    local logo = type(settings.Logo) == "string" and settings.Logo:find("%S") and settings.Logo or nil
+    local brandInset = (logo or settings.Mark) and 51 or 14
+    if logo then
+        local image = create("ImageLabel", top, {
+            Name = "Logo", Image = logo, BackgroundTransparency = 1,
+            ImageColor3 = Color3.new(1, 1, 1), ScaleType = Enum.ScaleType.Crop,
+            Position = UDim2.fromOffset(13, 12), Size = UDim2.fromOffset(28, 28),
+            BorderSizePixel = 0,
+        })
+        create("UICorner", image, {
+            CornerRadius = settings.LogoShape == "Circle" and UDim.new(0.5, 0)
+                or UDim.new(0, bounded(settings.LogoCornerRadius, 8, 0, 14)),
+        })
+    elseif settings.Mark then
         local mark = frame(top, palette.accentSurface, {
             Position = UDim2.fromOffset(13, 12), Size = UDim2.fromOffset(28, 28),
         })
@@ -1978,6 +1995,7 @@ function Window:SnapshotSettings()
         size = packVector(self.preferredSize), origin = packVector(self.manualOrigin), launcher = packVector(self.launcherCenter),
         scale = self.uiScale, showLauncher = self.launcherEnabled, toggleKeys = keys,
         autoHide = self.autoHide, font = self.style.fontChoice, compactText = self.style.compactText,
+        autoRejoin = self.autoRejoin == true, autoExecuteOnTeleport = self.autoExecuteOnTeleport == true,
         animations = self.style.animations, speed = self.style.animationSpeed, radius = self.style.cornerRadius,
         palette = self.paletteName, accent = packColor(self.style.theme.accent), surface = packColor(self.surfaceTint),
         pattern = self.patternName, glass = self.glassStrength, patternMotion = self.patternMotion ~= false,
@@ -2033,6 +2051,8 @@ function Window:ApplySettings(profile)
     self:SetCornerRadius(number("radius"))
     self:SetLauncherVisible(bool("showLauncher"))
     self:SetAutoHide(bool("autoHide"))
+    self:SetAutoExecuteOnTeleport(bool("autoExecuteOnTeleport"))
+    self:SetAutoRejoin(bool("autoRejoin"))
     self:SetCompactText(bool("compactText"))
     if not self:SetFont(ui.font) then self:SetFont(defaults.font) end
     self:SetTabBarVisible(bool("showTabBar"))
@@ -2182,6 +2202,98 @@ function Window:SetLauncherVisible(enabled: boolean)
     if self.launcherToggle then self.launcherToggle.Set(self.launcherEnabled, true) end
     self.launcher.Visible = self.launcherEnabled and self.isOpen == false and not self.shell.Visible and not self.closing
     self:QueueSave()
+end
+
+function Window:SetAutoExecuteOnTeleport(enabled: boolean)
+    if self.destroyed then return end
+    local session = self.session
+    local supported = session and session.queue and type(session.script) == "string" and session.script:find("%S")
+    self.autoExecuteOnTeleport = enabled == true and supported and true or false
+    if self.teleportToggle then self.teleportToggle.Set(self.autoExecuteOnTeleport, true) end
+    if enabled and not supported and not self.applyingSettings then
+        self:Notify({Kind = "Warning", Title = "Auto Execute", Text = "Provide TeleportScript and an environment with queue_on_teleport support."})
+    end
+    self:QueueSave()
+end
+
+function Window:SetAutoRejoin(enabled: boolean)
+    if self.destroyed then return end
+    self.autoRejoin = enabled == true and self.session and self.session.promptSupported == true or false
+    if self.rejoinToggle then self.rejoinToggle.Set(self.autoRejoin, true) end
+    if not self.autoRejoin and self.session and self.session.retry then
+        task.cancel(self.session.retry)
+        self.session.retry = nil
+    end
+    if enabled and not self.autoRejoin and not self.applyingSettings then
+        self:Notify({Kind = "Warning", Title = "Auto Rejoin", Text = "Disconnect detection is unavailable in this environment."})
+    end
+    if self.autoRejoin then
+        task.defer(function()
+            if self.destroyed or self.closing or not self.autoRejoin then return end
+            local ok, prompt = pcall(function()
+                local root = game:GetService("CoreGui"):FindFirstChild("RobloxPromptGui")
+                return root and root:FindFirstChild("ErrorPrompt", true)
+            end)
+            if ok and prompt then self.session.rejoin() end
+        end)
+    end
+    self:QueueSave()
+end
+
+function Window:StartSession(options)
+    local player = Players.LocalPlayer
+    if not player then return end
+    local environment = getfenv()
+    local queue = environment.queue_on_teleport or environment.queueonteleport
+    if type(queue) ~= "function" and type(environment.syn) == "table" then queue = environment.syn.queue_on_teleport end
+    local service = game:GetService("TeleportService")
+    local session = {queue = type(queue) == "function" and queue or nil, script = options.TeleportScript}
+    self.session = session
+    local function rejoin()
+        if not self.autoRejoin or self.destroyed or self.closing or session.retry then return end
+        self:Notify({Kind = "Info", Title = "Rejoining", Text = "Disconnected. Attempting to reconnect."})
+        session.retry = task.defer(function()
+            for attempt = 1, 5 do
+                if not self.autoRejoin or self.destroyed or self.closing then break end
+                local ok, message = pcall(service.Teleport, service, game.PlaceId, player)
+                if not ok then self:Notify({Kind = "Warning", Title = "Rejoin attempt " .. attempt, Text = tostring(message)}) end
+                task.wait(math.min(10 * attempt, 30))
+            end
+            session.retry = nil
+            if self.autoRejoin and not self.destroyed and not self.closing then
+                self:Notify({Kind = "Warning", Title = "Auto Rejoin", Text = "Reconnect attempts exhausted. Toggle Auto Rejoin to retry."})
+            end
+        end)
+    end
+    session.rejoin = rejoin
+    local ok, connection = pcall(function()
+        return game:GetService("CoreGui").DescendantAdded:Connect(function(child)
+            if child.Name == "ErrorPrompt" and child:FindFirstAncestor("RobloxPromptGui") then rejoin() end
+        end)
+    end)
+    session.promptSupported = ok
+    if ok then table.insert(self.connections, connection) end
+    table.insert(self.connections, player.OnTeleport:Connect(function(state)
+        if self.destroyed or self.closing then return end
+        if state == Enum.TeleportState.Failed then session.queued = false; return end
+        if state ~= Enum.TeleportState.Started or session.queued then return end
+        self:FlushSettings()
+        if not self.autoExecuteOnTeleport then return end
+        local key = "GraphiteTeleport_" .. (options.Id or "CustomScriptUI")
+        local payload = string.format(
+            "local e = getgenv and getgenv() or _G local k = %q local j = game.JobId if e[k] == j then return end e[k] = j local f, m = loadstring(%q) if not f then e[k] = nil error(m, 0) end local o, r = pcall(f) if not o then e[k] = nil error(r, 0) end",
+            key, session.script
+        )
+        session.queued = true
+        local queued, message = pcall(session.queue, payload)
+        if not queued then
+            session.queued = false
+            self:Notify({Kind = "Error", Title = "Auto Execute", Text = tostring(message)})
+        end
+    end))
+    self.gui.Destroying:Once(function()
+        if session.retry then task.cancel(session.retry); session.retry = nil end
+    end)
 end
 
 function Window:SetAutoHide(enabled: boolean)
@@ -4298,6 +4410,7 @@ function Library:CreateWindow(options: WindowOptions?)
         parent = instance
     end
     local window = Window.new(parent, settings.Title, settings)
+    window:StartSession(settings)
     local themes = window:AddTab("Themes", "palette", {Dock=true})
     local presets = themes:AddSection("Theme presets", {Collapsible = false})
     window.themeSelector = presets:Dropdown("Theme", themeNames, "Graphite", function(name)
@@ -4341,6 +4454,15 @@ function Library:CreateWindow(options: WindowOptions?)
         window:SetAutoHide(value)
     end, {Description = "Start minimized the next time this UI runs."})
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
+    local session = settingsTab:AddSection("Session", {Collapsible = false})
+    window.teleportToggle = session:Toggle("Auto Execute on Teleport", false, function(value)
+        window:SetAutoExecuteOnTeleport(value)
+    end, {Description = "Runs the developer-provided TeleportScript after teleporting. Requires queue_on_teleport support."})
+    window.rejoinToggle = session:Toggle("Auto Rejoin", false, function(value)
+        window:SetAutoRejoin(value)
+    end, {Description = "Reconnects after disconnecting, with up to five spaced attempts."})
+    window:SetAutoExecuteOnTeleport(settings.AutoExecuteOnTeleport == true)
+    window:SetAutoRejoin(settings.AutoRejoin == true)
     local display = settingsTab:AddSection("Display")
     local descriptionsToggle = display:Toggle("Descriptions", window.descriptionsVisible, function(value) window:SetDescriptionsVisible(value) end)
     local navigationToggle = display:Toggle("Show tab bar", not window.navigationHidden, function(value) window:SetTabBarVisible(value) end)

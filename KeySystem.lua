@@ -80,16 +80,12 @@ local function polish(parent: Instance, top: number?, bottom: number?)
 end
 
 local function outline(parent: Instance)
-    local stroke = create(
-        "UIStroke",
-        parent,
-        {
-            Color = styleFor(parent).theme.line,
-            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-            Thickness = 1,
-            Transparency = 0.22,
-        }
-    )
+    local stroke = create("UIStroke", parent, {
+        Color = styleFor(parent).theme.line,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Thickness = 1,
+        Transparency = 0.22,
+    })
     polish(stroke, 1, 0.48)
     return stroke
 end
@@ -832,6 +828,12 @@ function KeySystem:Open(options)
     local scale = create("UIScale", panel, { Scale = 1 })
     local closed, busy, opening = false, false, true
     local closing = false
+    local visible = true
+    local activeWork
+    local show
+    local launcher
+    local loading
+    local input
     local token = 0
     local connections = {}
     local blurTween
@@ -860,6 +862,7 @@ function KeySystem:Open(options)
             Size = dim,
             TextColor3 = color or theme.text,
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
             Font = bold and Enum.Font.GothamBold or style.font,
         })
     end
@@ -869,6 +872,10 @@ function KeySystem:Open(options)
         end
         closed = true
         token += 1
+        if activeWork and activeWork ~= coroutine.running() and coroutine.status(activeWork) ~= "dead" then
+            task.cancel(activeWork)
+        end
+        activeWork = nil
         for _, c in ipairs(connections) do
             c:Disconnect()
         end
@@ -906,14 +913,36 @@ function KeySystem:Open(options)
     end)
 
     local function dismiss(reason)
-        if closed or closing then
+        if closed or closing or not visible then
             return
         end
         closing = true
         token += 1
-        if not style.animations then
-            cleanup(reason, true)
-            return
+        local transition = token
+        if input then
+            input:ReleaseFocus()
+        end
+        if activeWork and activeWork ~= coroutine.running() and coroutine.status(activeWork) ~= "dead" then
+            task.cancel(activeWork)
+        end
+        activeWork = nil
+        local function finish()
+            if closed or token ~= transition then
+                return
+            end
+            if reason == "success" then
+                cleanup("success", true)
+                return
+            end
+            closing = false
+            visible = false
+            root.Visible = false
+            if launcher then
+                launcher.Visible = options.ShowLauncher ~= false
+            end
+            if type(options.OnCancel) == "function" then
+                task.defer(options.OnCancel)
+            end
         end
         if blurTween then
             blurTween:Cancel()
@@ -922,15 +951,13 @@ function KeySystem:Open(options)
         end
         animate(root, 0.18, { BackgroundTransparency = 1 })
         animate(scale, 0.18, { Scale = scale.Scale * 0.97 })
-        animate(blur, 0.18, { Size = 0 })
-        animate(panel, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, function()
-            cleanup(reason, true)
-        end)
+        animate(blur, style.animations and 0.18 or 0, { Size = 0 })
+        animate(panel, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, finish)
     end
 
     local function actionButton(copy, glyph, x, y, w, h, callback, tint, iconColor, quiet)
         local btn = button(panel, "", UDim2.fromOffset(w, h), function()
-            if not closed then
+            if not closed and not closing and visible then
                 callback()
             end
         end, true)
@@ -944,16 +971,34 @@ function KeySystem:Open(options)
         if copy == "" then
             icon(btn, glyph, iconColor or theme.muted, 18, UDim2.new(0.5, -9, 0.5, -9))
         else
-            local measured = TextService:GetTextSize(copy, 14, Enum.Font.GothamMedium, Vector2.new(1000, 100)).X
-            local start = math.max(8, math.floor((w - measured - glyphSize - 8) / 2))
-            icon(btn, glyph, iconColor or theme.text, glyphSize, UDim2.new(0, start, 0.5, -glyphSize / 2))
-            cap = text(btn, "TextLabel", copy, 14, {
-                Position = UDim2.fromOffset(start + glyphSize + 8, 0),
-                Size = UDim2.new(1, -start - glyphSize - 12, 1, 0),
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextColor3 = theme.text,
+            local content = frame(btn, theme.control, {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
                 Active = false,
             })
+            create("UIListLayout", content, {
+                FillDirection = Enum.FillDirection.Horizontal,
+                HorizontalAlignment = Enum.HorizontalAlignment.Center,
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                Padding = UDim.new(0, 8),
+                SortOrder = Enum.SortOrder.LayoutOrder,
+            })
+            local glyphSlot = frame(content, theme.control, {
+                Size = UDim2.fromOffset(glyphSize, glyphSize),
+                BackgroundTransparency = 1,
+                LayoutOrder = 1,
+            })
+            icon(glyphSlot, glyph, iconColor or theme.text, glyphSize, UDim2.fromOffset(0, 0))
+            cap = text(content, "TextLabel", copy, 14, {
+                Size = UDim2.fromOffset(0, h),
+                AutomaticSize = Enum.AutomaticSize.X,
+                LayoutOrder = 2,
+                TextXAlignment = Enum.TextXAlignment.Center,
+                TextYAlignment = Enum.TextYAlignment.Center,
+                TextColor3 = textColors.Button,
+                Active = false,
+            })
+            create("UISizeConstraint", cap, { MaxSize = Vector2.new(math.max(0, w - glyphSize - 24), h) })
         end
         return btn, cap
     end
@@ -1004,7 +1049,7 @@ function KeySystem:Open(options)
         { Position = UDim2.fromOffset(16, 62), Size = UDim2.new(1, -32, 0, 1), BackgroundTransparency = 0.58 }
     )
 
-    local stripe = frame(panel, accent, { Position = UDim2.fromOffset(17, 76), Size = UDim2.fromOffset(3, 21) })
+    local stripe = frame(panel, accent, { Position = UDim2.fromOffset(16, 76), Size = UDim2.fromOffset(3, 21) })
     round(stripe, 2)
     label(
         options.Heading or "Unlock your interface",
@@ -1021,10 +1066,10 @@ function KeySystem:Open(options)
         UDim2.fromOffset(365, 18),
         theme.muted
     )
-    label("Key", 12, UDim2.fromOffset(17, 130), UDim2.fromOffset(220, 16), theme.muted, true)
+    label("Key", 12, UDim2.fromOffset(16, 130), UDim2.fromOffset(220, 16), theme.muted, true)
 
-    local input = field(panel, options.Placeholder or "XXXX-XXXX-XXXX-XXXX", UDim2.fromOffset(380, 41))
-    input.Position = UDim2.fromOffset(17, 150)
+    input = field(panel, options.Placeholder or "XXXX-XXXX-XXXX-XXXX", UDim2.fromOffset(382, 41))
+    input.Position = UDim2.fromOffset(16, 150)
     input.TextSize = 14
     input.ClearTextOnFocus = false
     input.MultiLine = false
@@ -1056,16 +1101,12 @@ function KeySystem:Open(options)
             { Color = focused and accent or theme.line, Transparency = focused and 0.16 or 0.3, Thickness = 1 }
         )
         animate(inputHalo, 0.25, { Transparency = focused and 0.82 or 1 })
-        animate(
-            input,
-            0.22,
-            {
-                BackgroundColor3 = focused and theme.rail:Lerp(accent, 0.15) or theme.rail,
-                TextColor3 = focused and theme.text:Lerp(accent, 0.25) or theme.text,
-                TextStrokeColor3 = accent,
-                TextStrokeTransparency = 1,
-            }
-        )
+        animate(input, 0.22, {
+            BackgroundColor3 = focused and theme.rail:Lerp(accent, 0.15) or theme.rail,
+            TextColor3 = focused and theme.text:Lerp(accent, 0.25) or theme.text,
+            TextStrokeColor3 = accent,
+            TextStrokeTransparency = 1,
+        })
         for _, part in ipairs(keyParts or {}) do
             animate(
                 part,
@@ -1081,7 +1122,7 @@ function KeySystem:Open(options)
         focusGlow(false)
     end)
     local maxLength = math.floor(bounded(options.MaxLength, 50, 1, 512))
-    local counter = label("0/" .. maxLength, 10, UDim2.fromOffset(320, 193), UDim2.fromOffset(76, 13), theme.muted)
+    local counter = label("0/" .. maxLength, 10, UDim2.fromOffset(320, 130), UDim2.fromOffset(78, 16), theme.muted)
     counter.TextXAlignment = Enum.TextXAlignment.Right
     local changing = false
     watch(input:GetPropertyChangedSignal("Text"), function()
@@ -1101,15 +1142,20 @@ function KeySystem:Open(options)
     end)
 
     local statusBg =
-        frame(panel, theme.rail, { Position = UDim2.fromOffset(17, 288), Size = UDim2.fromOffset(380, 42) })
+        frame(panel, theme.rail, { Position = UDim2.fromOffset(16, 288), Size = UDim2.fromOffset(382, 42) })
     round(statusBg, 7)
-    local dot = frame(statusBg, accent, { Position = UDim2.fromOffset(10, 18), Size = UDim2.fromOffset(6, 6) })
+    local dot = frame(statusBg, accent, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0, 12, 0.5, 0),
+        Size = UDim2.fromOffset(6, 6),
+    })
     round(dot, 3)
     local feedback = text(statusBg, "TextLabel", options.StatusText or "Ready to verify your key.", 12, {
         Position = UDim2.fromOffset(24, 0),
         Size = UDim2.new(1, -32, 1, 0),
         TextColor3 = theme.muted,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
         TextWrapped = true,
         TextTruncate = Enum.TextTruncate.None,
     })
@@ -1123,8 +1169,59 @@ function KeySystem:Open(options)
     end
     headerFeedback = status
     local submit, submitText
+    loading = create("CanvasGroup", panel, {
+        Name = "Loading",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = theme.background,
+        GroupTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+        Active = true,
+        ZIndex = 10,
+    })
+    round(loading, 12)
+    local loadingMark = frame(loading, theme.accentSurface, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0, 106),
+        Size = UDim2.fromOffset(40, 40),
+    })
+    round(loadingMark, 10)
+    icon(loadingMark, "accessCheck", accent, 22, UDim2.fromOffset(9, 9))
+    text(loading, "TextLabel", options.LoadingTitle or "Preparing your interface", 16, {
+        Position = UDim2.fromOffset(24, 139),
+        Size = UDim2.new(1, -48, 0, 26),
+        TextColor3 = textColors.Primary,
+        TextXAlignment = Enum.TextXAlignment.Center,
+    })
+    local loadingMessage = text(loading, "TextLabel", "Starting...", 12, {
+        Position = UDim2.fromOffset(24, 171),
+        Size = UDim2.new(1, -48, 0, 26),
+        TextColor3 = theme.muted,
+        TextXAlignment = Enum.TextXAlignment.Center,
+    })
+    local progressTrack = frame(loading, theme.control, {
+        Position = UDim2.fromOffset(40, 211),
+        Size = UDim2.new(1, -80, 0, 6),
+        ClipsDescendants = true,
+    })
+    round(progressTrack, 3)
+    local progressFill = frame(progressTrack, accent, { Size = UDim2.fromScale(0, 1) })
+    round(progressFill, 3)
+    local progressText = text(loading, "TextLabel", "0%", 12, {
+        Position = UDim2.fromOffset(40, 227),
+        Size = UDim2.new(1, -80, 0, 20),
+        TextColor3 = theme.muted,
+        TextXAlignment = Enum.TextXAlignment.Center,
+    })
+    local loadingClose = button(loading, "", UDim2.fromOffset(32, 32), function()
+        dismiss("cancel")
+    end, true)
+    styleButton(loadingClose, true)
+    loadingClose.Position = UDim2.new(1, -48, 0, 16)
+    icon(loadingClose, "close", theme.muted, 18, UDim2.new(0.5, -9, 0.5, -9))
+
     local function validate()
-        if closed or closing or busy then
+        if closed or closing or not visible or busy then
             return
         end
         local entered = input.Text:match("^%s*(.-)%s*$") or ""
@@ -1142,7 +1239,7 @@ function KeySystem:Open(options)
         submitText.Text = "Verifying..."
         input.TextEditable = false
         status("Checking key...", accent)
-        task.spawn(function()
+        activeWork = task.defer(function()
             local ok, accepted, message = pcall(options.Validate, entered)
             if closed or token ~= attempt then
                 return
@@ -1150,13 +1247,55 @@ function KeySystem:Open(options)
             if ok and accepted == true then
                 status("Access granted.", accent)
                 input.Text = ""
-                task.delay(style.animations and 0.22 or 0, function()
-                    if closed or token ~= attempt then
+                input:ReleaseFocus()
+                loading.Visible = true
+                loading.GroupTransparency = 1
+                progressFill.Size = UDim2.fromScale(0, 1)
+                progressText.Text = "0%"
+                loadingMessage.Text = "Starting..."
+                animate(loading, 0.2, { GroupTransparency = 0 })
+                local progress = 0
+                local function report(value, copy)
+                    if closed or closing or token ~= attempt then
                         return
                     end
-                    dismiss("success")
-                end)
+                    if type(value) == "number" and value == value then
+                        progress = math.max(progress, math.clamp(value, 0, 1))
+                        animate(progressFill, 0.2, { Size = UDim2.fromScale(progress, 1) })
+                        progressText.Text = tostring(math.floor(progress * 100 + 0.5)) .. "%"
+                    end
+                    if type(copy) == "string" then
+                        loadingMessage.Text = copy
+                    end
+                end
+                local loaded, result, failure = true, nil, nil
+                if type(options.OnLoad) == "function" then
+                    loaded, result, failure = pcall(options.OnLoad, report)
+                end
+                if closed or token ~= attempt then
+                    return
+                end
+                if not loaded or result == false then
+                    loading.Visible = false
+                    busy = false
+                    input.TextEditable = true
+                    submitText.Text = "Verify key"
+                    status(
+                        loaded and tostring(failure or "Loading failed. Try again.") or tostring(result),
+                        Color3.fromRGB(255, 127, 135)
+                    )
+                    activeWork = nil
+                    return
+                end
+                report(1, "Ready")
+                task.wait(style.animations and 0.35 / style.animationSpeed or 0)
+                if closed or token ~= attempt then
+                    return
+                end
+                activeWork = nil
+                dismiss("success")
             else
+                activeWork = nil
                 busy = false
                 input.TextEditable = true
                 submitText.Text = "Verify key"
@@ -1168,7 +1307,7 @@ function KeySystem:Open(options)
         end)
     end
     submit, submitText =
-        actionButton("Verify key", "accessCheck", 17, 210, 380, 36, validate, theme.accentSurface, accent)
+        actionButton("Verify key", "accessCheck", 16, 210, 382, 36, validate, theme.accentSurface, accent)
     watch(input.FocusLost, function(enter)
         if enter then
             validate()
@@ -1196,13 +1335,13 @@ function KeySystem:Open(options)
         local providers = options.Providers
         local count = math.min(#providers, 3)
         local gap = 8
-        local buttonWidth = count > 0 and (380 - gap * (count - 1)) / count or 0
+        local buttonWidth = count > 0 and (382 - gap * (count - 1)) / count or 0
         for index = 1, count do
             local provider = providers[index]
             local caption = type(provider.Label) == "string" and provider.Label or "Provider"
             local glyphs = { workink = "bolt", linkvertise = "accessLink", lootlabs = "gift" }
             local tint = typeof(provider.Accent) == "Color3" and provider.Accent or accent
-            local x = 17 + (index - 1) * (buttonWidth + gap)
+            local x = 16 + (index - 1) * (buttonWidth + gap)
             actionButton(caption, glyphs[provider.Id] or "accessLink", x, 253, buttonWidth, 29, function()
                 if provider.Available ~= true then
                     status(provider.Reason or "Provider not configured.")
@@ -1217,37 +1356,134 @@ function KeySystem:Open(options)
             end, theme.rail:Lerp(tint, 0.16), tint)
         end
     else
-        actionButton("Get key", "accessLink", 17, 253, 185, 29, function()
+        actionButton("Get key", "accessLink", 16, 253, 187, 29, function()
             externalAction(options.OnGetKey, "No key provider configured.")
         end, nil, accent)
-        actionButton("Discord", "accessDiscord", 210, 253, 187, 29, function()
+        actionButton("Discord", "accessDiscord", 211, 253, 187, 29, function()
             externalAction(options.OnDiscord, "No Discord invite configured.")
         end, nil, accent)
     end
 
-    task.defer(function()
-        if closed or closing then
+    launcher = button(gui, "", UDim2.fromOffset(48, 48), function()
+        if show then
+            show()
+        end
+    end, true)
+    styleButton(launcher)
+    launcher.Name = "ReopenKeySystem"
+    launcher.AnchorPoint = Vector2.new(0.5, 0.5)
+    launcher.Position = UDim2.new(1, -36, 0.5, 0)
+    launcher.Visible = false
+    launcher.ZIndex = 20
+    launcher:FindFirstChildWhichIsA("UICorner").CornerRadius = UDim.new(0.5, 0)
+    local launcherImage = options.LauncherImage or options.Logo
+    if type(launcherImage) == "string" and launcherImage:find("%S") then
+        local image = create("ImageLabel", launcher, {
+            Image = launcherImage,
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            ImageColor3 = Color3.new(1, 1, 1),
+            ScaleType = Enum.ScaleType.Crop,
+            ResampleMode = Enum.ResamplerMode.Default,
+            Active = false,
+            ZIndex = 21,
+        })
+        create("UICorner", image, { CornerRadius = UDim.new(0.5, 0) })
+    else
+        icon(launcher, "accessLock", accent, 22, UDim2.fromOffset(13, 13))
+    end
+    local drag
+    local suppressClickUntil = 0
+    watch(launcher.InputBegan, function(inputObject)
+        if
+            inputObject.UserInputType ~= Enum.UserInputType.MouseButton1
+            and inputObject.UserInputType ~= Enum.UserInputType.Touch
+        then
             return
         end
-        opening = false
-        local size = root.AbsoluteSize
-        local target = math.min(1, math.max(0.1, (size.X - 28) / width), math.max(0.1, (size.Y - 32) / height))
-        animate(scale, 0.25, { Scale = target })
-        animate(root, 0.25, { BackgroundTransparency = 0.42 })
-        animate(panel, 0.22, { GroupTransparency = 0 })
-        local blurSize = bounded(options.BlurSize, 16, 0, 56)
-        if style.animations then
-            blurTween = TweenService:Create(
-                blur,
-                TweenInfo.new(0.28, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-                { Size = blurSize }
-            )
-            blurTween:Play()
-        else
-            blur.Size = blurSize
+        drag = {
+            input = inputObject,
+            start = Vector2.new(inputObject.Position.X, inputObject.Position.Y),
+            center = launcher.AbsolutePosition + launcher.AbsoluteSize / 2,
+            moved = false,
+        }
+    end)
+    watch(UserInputService.InputChanged, function(inputObject)
+        if
+            not drag or (inputObject ~= drag.input and inputObject.UserInputType ~= Enum.UserInputType.MouseMovement)
+        then
+            return
+        end
+        local delta = Vector2.new(inputObject.Position.X, inputObject.Position.Y) - drag.start
+        if not drag.moved and delta.Magnitude < 6 then
+            return
+        end
+        drag.moved = true
+        suppressClickUntil = os.clock() + 0.3
+        local center = drag.center + delta
+        local bounds = root.AbsoluteSize
+        launcher.Position = UDim2.fromOffset(
+            math.clamp(center.X, 24, math.max(24, bounds.X - 24)),
+            math.clamp(center.Y, 24, math.max(24, bounds.Y - 24))
+        )
+    end)
+    watch(UserInputService.InputEnded, function(inputObject)
+        if drag and (inputObject == drag.input or inputObject.UserInputType == Enum.UserInputType.MouseButton1) then
+            if drag.moved then
+                suppressClickUntil = os.clock() + 0.3
+            end
+            drag = nil
         end
     end)
+    show = function()
+        if closed or (visible and not closing and not opening) or os.clock() < suppressClickUntil then
+            return
+        end
+        token += 1
+        visible = true
+        closing = false
+        opening = false
+        busy = false
+        drag = nil
+        launcher.Visible = false
+        root.Visible = true
+        loading.Visible = false
+        input.TextEditable = true
+        submitText.Text = "Verify key"
+        local size = root.AbsoluteSize
+        local target = math.min(1, math.max(0.1, (size.X - 28) / width), math.max(0.1, (size.Y - 32) / height))
+        animate(scale, 0.22, { Scale = target })
+        animate(root, 0.22, { BackgroundTransparency = 0.42 })
+        animate(panel, 0.22, { GroupTransparency = 0 })
+        animate(blur, style.animations and 0.22 or 0, { Size = bounded(options.BlurSize, 16, 0, 56) })
+    end
+    local toggleKeys = options.ToggleKeys or { Enum.KeyCode.RightShift, Enum.KeyCode.RightControl }
+    watch(UserInputService.InputBegan, function(inputObject, processed)
+        if
+            processed
+            or UserInputService:GetFocusedTextBox()
+            or inputObject.UserInputType ~= Enum.UserInputType.Keyboard
+        then
+            return
+        end
+        if table.find(toggleKeys, inputObject.KeyCode) then
+            if visible and not closing then
+                dismiss("cancel")
+            else
+                show()
+            end
+        end
+    end)
+    task.defer(show)
     return {
+        Open = show,
+        SetOpen = function(value)
+            if value then
+                show()
+            else
+                dismiss("cancel")
+            end
+        end,
         Close = function()
             dismiss("cancel")
         end,
@@ -1255,7 +1491,7 @@ function KeySystem:Open(options)
             cleanup("cancel", true)
         end,
         IsOpen = function()
-            return not closed and not closing
+            return not closed and visible and not closing
         end,
     }
 end

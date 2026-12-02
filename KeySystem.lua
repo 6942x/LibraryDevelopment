@@ -1188,6 +1188,14 @@ function KeySystem:Open(options)
     end)
     windowStyles[gui] = style
     local blur = create("BlurEffect", Lighting, { Name = id .. "_OwnedBlur", Size = 0, Enabled = true })
+    local depthBlur = create("DepthOfFieldEffect", Lighting, {
+        Name = id .. "_OwnedDepthBlur",
+        Enabled = false,
+        NearIntensity = 0,
+        FarIntensity = 0,
+        FocusDistance = 0.05,
+        InFocusRadius = 0,
+    })
     local root = create("TextButton", gui, {
         Text = "",
         Size = UDim2.fromScale(1, 1),
@@ -1202,6 +1210,15 @@ function KeySystem:Open(options)
     local width, height = 414, 344
     local displayHeight = height
     local loadingHeight = 148
+    local leftWidth = options.ShowUserInfo == false and 0 or 176
+    local rightWidth = options.ShowChangelog == false and 0 or 202
+    local layoutWidth = width + (leftWidth > 0 and leftWidth + 12 or 0) + (rightWidth > 0 and rightWidth + 12 or 0)
+    local displayWidth = layoutWidth
+    local layoutOffset = ((leftWidth > 0 and leftWidth + 12 or 0) - (rightWidth > 0 and rightWidth + 12 or 0)) / 2
+    local layoutShift = create("NumberValue", gui, { Value = layoutOffset })
+    local compact = false
+    local updateSides
+    local sideVisibility = create("NumberValue", gui, { Value = 1 })
     local panel = create("CanvasGroup", root, {
         BackgroundColor3 = theme.background,
         BorderSizePixel = 0,
@@ -1304,6 +1321,46 @@ function KeySystem:Open(options)
             end
         end)
     end
+    local hiddenInterfaces = setmetatable({}, { __mode = "k" })
+    local function hideInterface(screen)
+        if options.HideOtherInterfaces == false or closed or not visible or closing then
+            return
+        end
+        if
+            screen == gui
+            or not screen:IsA("ScreenGui")
+            or (screen.Name == "GraphiteKeyNotifications" or screen.Name == "QuantiumUpdateLog")
+        then
+            return
+        end
+        if screen.Enabled then
+            hiddenInterfaces[screen] = true
+            screen.Enabled = false
+        end
+    end
+    local function hideInterfaces()
+        for _, screen in ipairs(parent:GetChildren()) do
+            hideInterface(screen)
+        end
+    end
+    local function restoreInterfaces()
+        for screen in pairs(hiddenInterfaces) do
+            if screen.Parent and not screen.Enabled then
+                screen.Enabled = true
+            end
+        end
+        table.clear(hiddenInterfaces)
+    end
+    watch(parent.ChildAdded, function(screen)
+        task.defer(hideInterface, screen)
+    end)
+    local function syncDepthBlur()
+        local amount = options.StrongBlur == false and 0 or math.clamp(blur.Size / 56, 0, 1)
+        depthBlur.NearIntensity = amount
+        depthBlur.FarIntensity = amount
+        depthBlur.Enabled = amount > 0
+    end
+    watch(blur:GetPropertyChangedSignal("Size"), syncDepthBlur)
     local function fit()
         if closed then
             return
@@ -1312,15 +1369,29 @@ function KeySystem:Open(options)
         if size.X <= 0 or size.Y <= 0 then
             return
         end
-        local target = math.min(1, math.max(0.1, (size.X - 28) / width), math.max(0.1, (size.Y - 32) / displayHeight))
+        compact = size.X < 600
+        displayWidth = compact and width or layoutWidth
+        if displayHeight == loadingHeight then
+            displayWidth = width
+        end
+        animate(layoutShift, 0, { Value = (compact or displayHeight == loadingHeight) and 0 or layoutOffset })
+        local target =
+            math.min(1, math.max(0.1, (size.X - 28) / displayWidth), math.max(0.1, (size.Y - 32) / displayHeight))
+        if updateSides then
+            updateSides()
+        end
         animate(scale, 0, { Scale = target * (opening and 0.94 or 1) })
     end
     watch(root:GetPropertyChangedSignal("AbsoluteSize"), fit)
     fit()
     local function resizePanel(nextHeight)
         displayHeight = nextHeight
+        displayWidth = nextHeight == loadingHeight and width or (compact and width or layoutWidth)
+        animate(sideVisibility, 0.2, { Value = nextHeight == loadingHeight and 0 or 1 })
+        animate(layoutShift, 0.26, { Value = (compact or nextHeight == loadingHeight) and 0 or layoutOffset })
         local size = root.AbsoluteSize
-        local target = math.min(1, math.max(0.1, (size.X - 28) / width), math.max(0.1, (size.Y - 32) / displayHeight))
+        local target =
+            math.min(1, math.max(0.1, (size.X - 28) / displayWidth), math.max(0.1, (size.Y - 32) / displayHeight))
         animate(panel, 0.26, { Size = UDim2.fromOffset(width, displayHeight) }, Enum.EasingStyle.Cubic)
         animate(scale, 0.26, { Scale = target }, Enum.EasingStyle.Cubic)
     end
@@ -1341,6 +1412,7 @@ function KeySystem:Open(options)
         end
         closed = true
         token += 1
+        restoreInterfaces()
         if activeWork and activeWork ~= coroutine.running() and coroutine.status(activeWork) ~= "dead" then
             task.cancel(activeWork)
         end
@@ -1357,6 +1429,9 @@ function KeySystem:Open(options)
         end
         if blur.Parent then
             blur:Destroy()
+        end
+        if depthBlur.Parent then
+            depthBlur:Destroy()
         end
         for target in pairs(runningTweens) do
             if target == gui or target:IsDescendantOf(gui) then
@@ -1407,6 +1482,7 @@ function KeySystem:Open(options)
             closing = false
             visible = false
             root.Visible = false
+            restoreInterfaces()
             if launcher then
                 launcher.Visible = options.ShowLauncher ~= false
             end
@@ -1482,6 +1558,8 @@ function KeySystem:Open(options)
     markStroke.Color = theme.line
     markStroke.Transparency = 0.48
     if type(options.Logo) == "string" and options.Logo:find("%S") then
+        mark.BackgroundTransparency = 1
+        markStroke.Enabled = false
         local image = create("ImageLabel", mark, {
             Image = options.Logo,
             Size = UDim2.fromScale(1, 1),
@@ -1853,6 +1931,12 @@ function KeySystem:Open(options)
     launcher:FindFirstChildWhichIsA("UICorner").CornerRadius = UDim.new(0.5, 0)
     local launcherImage = options.LauncherImage or options.Logo
     if type(launcherImage) == "string" and launcherImage:find("%S") then
+        launcher.BackgroundTransparency = 1
+        for _, child in ipairs(launcher:GetChildren()) do
+            if child:IsA("UIStroke") then
+                child.Enabled = false
+            end
+        end
         local image = create("ImageLabel", launcher, {
             Image = launcherImage,
             Size = UDim2.fromScale(1, 1),
@@ -1922,13 +2006,18 @@ function KeySystem:Open(options)
         drag = nil
         launcher.Visible = false
         root.Visible = true
+        hideInterfaces()
         loading.Visible = false
         displayHeight = height
-        panel.Size = UDim2.fromOffset(width, height)
+        displayWidth = compact and width or layoutWidth
+        animate(sideVisibility, 0, { Value = 1 })
+        animate(layoutShift, 0, { Value = compact and 0 or layoutOffset })
+        animate(panel, 0, { Size = UDim2.fromOffset(width, height) })
         input.TextEditable = true
         submitText.Text = "Verify key"
         local size = root.AbsoluteSize
-        local target = math.min(1, math.max(0.1, (size.X - 28) / width), math.max(0.1, (size.Y - 32) / displayHeight))
+        local target =
+            math.min(1, math.max(0.1, (size.X - 28) / displayWidth), math.max(0.1, (size.Y - 32) / displayHeight))
         animate(scale, 0.22, { Scale = target })
         animate(root, 0.22, { BackgroundTransparency = 0.84 })
         animate(panel, 0.22, { GroupTransparency = 0 })
@@ -1951,6 +2040,159 @@ function KeySystem:Open(options)
             end
         end
     end)
+    local sidePanels = {}
+    local function sidePanel(title, glyph, sideWidth, side)
+        local card = create("CanvasGroup", root, {
+            BackgroundColor3 = theme.background,
+            BorderSizePixel = 0,
+            GroupTransparency = 1,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Size = UDim2.fromOffset(sideWidth, height),
+            ZIndex = 2,
+        })
+        round(card, 12)
+        local border = surface(card)
+        border.Color = theme.line
+        border.Transparency = 0.35
+        local cardScale = create("UIScale", card, { Scale = scale.Scale })
+        table.insert(sidePanels, { card = card, scale = cardScale, width = sideWidth, side = side })
+        icon(card, glyph, accent, 15, UDim2.fromOffset(14, 17))
+        text(card, "TextLabel", title, 12, {
+            Position = UDim2.fromOffset(37, 10),
+            Size = UDim2.new(1, -49, 0, 28),
+            TextColor3 = theme.text,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Font = Enum.Font.GothamBold,
+        })
+        frame(
+            card,
+            theme.line,
+            { Position = UDim2.fromOffset(12, 48), Size = UDim2.new(1, -24, 0, 1), BackgroundTransparency = 0.6 }
+        )
+        return card
+    end
+    if leftWidth > 0 then
+        local userCard = sidePanel("Player", "user", leftWidth, -1)
+        local portrait = create("ImageLabel", userCard, {
+            Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(player.UserId) .. "&w=420&h=420",
+            AnchorPoint = Vector2.new(0.5, 0),
+            Position = UDim2.new(0.5, 0, 0, 66),
+            Size = UDim2.fromOffset(60, 60),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScaleType = Enum.ScaleType.Crop,
+            ResampleMode = Enum.ResamplerMode.Default,
+        })
+        create("UICorner", portrait, { CornerRadius = UDim.new(0, 8) })
+        text(userCard, "TextLabel", player.DisplayName, 13, {
+            Position = UDim2.fromOffset(12, 134),
+            Size = UDim2.new(1, -24, 0, 22),
+            TextColor3 = theme.text,
+            Font = Enum.Font.GothamBold,
+        })
+        text(userCard, "TextLabel", "@" .. player.Name, 11, {
+            Position = UDim2.fromOffset(12, 157),
+            Size = UDim2.new(1, -24, 0, 18),
+            TextColor3 = theme.muted,
+        })
+        local device = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and "Touch"
+            or "Keyboard / Mouse"
+        local rows = { { "User ID", tostring(player.UserId) }, { "Device", device }, { "Opened at", os.date("%H:%M") } }
+        for index, row in ipairs(rows) do
+            local y = 189 + (index - 1) * 45
+            frame(
+                userCard,
+                theme.line,
+                { Position = UDim2.fromOffset(12, y), Size = UDim2.new(1, -24, 0, 1), BackgroundTransparency = 0.65 }
+            )
+            text(userCard, "TextLabel", row[1], 10, {
+                Position = UDim2.fromOffset(14, y + 5),
+                Size = UDim2.new(1, -28, 0, 14),
+                TextColor3 = theme.muted,
+                TextXAlignment = Enum.TextXAlignment.Left,
+            })
+            text(userCard, "TextLabel", row[2], 11, {
+                Position = UDim2.fromOffset(14, y + 21),
+                Size = UDim2.new(1, -28, 0, 18),
+                TextColor3 = theme.text,
+                TextXAlignment = Enum.TextXAlignment.Left,
+            })
+        end
+    end
+    if rightWidth > 0 then
+        local changesCard = sidePanel("Changelog", "clock", rightWidth, 1)
+        local list = scrollingFrame(changesCard, {
+            Position = UDim2.fromOffset(12, 61),
+            Size = UDim2.new(1, -24, 1, -75),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 2,
+            CanvasSize = UDim2.new(),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        })
+        stack(list, 14)
+        local entries = options.Changelog
+            or {
+                { Version = "Current", Changes = { "Three-panel interface", "Smooth loading", "Custom images" } },
+            }
+        for index, entry in ipairs(entries) do
+            local item = frame(list, theme.card, {
+                Size = UDim2.new(1, -6, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                LayoutOrder = index,
+            })
+            stack(item, 5)
+            text(item, "TextLabel", tostring(entry.Version or "Update"), 12, {
+                Size = UDim2.new(1, 0, 0, 18),
+                TextColor3 = accent,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Font = Enum.Font.GothamBold,
+                LayoutOrder = 1,
+            })
+            if entry.Date then
+                text(item, "TextLabel", tostring(entry.Date), 10, {
+                    Size = UDim2.new(1, 0, 0, 16),
+                    TextColor3 = theme.muted,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    LayoutOrder = 2,
+                })
+            end
+            local changes = type(entry.Changes) == "table" and entry.Changes or { tostring(entry.Changes or "") }
+            for changeIndex, change in ipairs(changes) do
+                text(item, "TextLabel", "• " .. tostring(change), 11, {
+                    Size = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    TextWrapped = true,
+                    TextTruncate = Enum.TextTruncate.None,
+                    TextColor3 = theme.muted,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Top,
+                    LayoutOrder = changeIndex + 2,
+                })
+            end
+        end
+    end
+    updateSides = function()
+        panel.Position = UDim2.new(0.5, layoutShift.Value * scale.Scale, 0.5, 0)
+        for _, item in ipairs(sidePanels) do
+            item.card.Visible = not compact and sideVisibility.Value > 0.001
+            item.card.GroupTransparency = 1 - (1 - panel.GroupTransparency) * sideVisibility.Value
+            item.scale.Scale = scale.Scale
+            item.card.Position = UDim2.new(
+                0.5,
+                (layoutShift.Value + item.side * (width / 2 + 12 + item.width / 2)) * scale.Scale,
+                0.5,
+                0
+            )
+        end
+    end
+    watch(scale:GetPropertyChangedSignal("Scale"), updateSides)
+    watch(panel:GetPropertyChangedSignal("GroupTransparency"), updateSides)
+    watch(sideVisibility:GetPropertyChangedSignal("Value"), updateSides)
+    watch(layoutShift:GetPropertyChangedSignal("Value"), updateSides)
+    fit()
+    updateSides()
     task.defer(show)
     return {
         Open = show,

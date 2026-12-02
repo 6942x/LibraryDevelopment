@@ -1187,7 +1187,7 @@ function KeySystem:Open(options)
         gui.ClipToDeviceSafeArea = false
     end)
     windowStyles[gui] = style
-    local blur = create("BlurEffect", Lighting, { Name = id .. "_OwnedBlur", Size = 0 })
+    local blur = create("BlurEffect", Lighting, { Name = id .. "_OwnedBlur", Size = 0, Enabled = true })
     local root = create("TextButton", gui, {
         Text = "",
         Size = UDim2.fromScale(1, 1),
@@ -1239,6 +1239,53 @@ function KeySystem:Open(options)
     local token = 0
     local connections = {}
     local blurTween
+    local blurStrength = bounded(options.BlurSize, 28, 0, 56)
+    local function tweenBlur(amount, duration, finished)
+        local previous = blurTween
+        blurTween = nil
+        if previous then
+            previous:Cancel()
+            previous:Destroy()
+        end
+        if not blur.Parent then
+            if finished then
+                finished()
+            end
+            return
+        end
+        blur.Enabled = true
+        if not style.animations or duration <= 0 then
+            blur.Size = amount
+            blur.Enabled = amount > 0
+            if finished then
+                finished()
+            end
+            return
+        end
+        local tween = TweenService:Create(
+            blur,
+            TweenInfo.new(duration / style.animationSpeed, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out),
+            { Size = amount }
+        )
+        blurTween = tween
+        tween.Completed:Once(function(state)
+            if blurTween ~= tween then
+                return
+            end
+            blurTween = nil
+            tween:Destroy()
+            if state ~= Enum.PlaybackState.Completed then
+                return
+            end
+            if amount == 0 then
+                blur.Enabled = false
+            end
+            if finished then
+                finished()
+            end
+        end)
+        tween:Play()
+    end
     local function watch(signal, fn)
         local c = signal:Connect(fn)
         table.insert(connections, c)
@@ -1302,10 +1349,11 @@ function KeySystem:Open(options)
             c:Disconnect()
         end
         table.clear(connections)
-        if blurTween then
-            blurTween:Cancel()
-            blurTween:Destroy()
-            blurTween = nil
+        local pendingBlur = blurTween
+        blurTween = nil
+        if pendingBlur then
+            pendingBlur:Cancel()
+            pendingBlur:Destroy()
         end
         if blur.Parent then
             blur:Destroy()
@@ -1366,15 +1414,16 @@ function KeySystem:Open(options)
                 task.defer(options.OnCancel)
             end
         end
-        if blurTween then
-            blurTween:Cancel()
-            blurTween:Destroy()
-            blurTween = nil
+        local pendingBlur = blurTween
+        blurTween = nil
+        if pendingBlur then
+            pendingBlur:Cancel()
+            pendingBlur:Destroy()
         end
         animate(root, 0.18, { BackgroundTransparency = 1 })
         animate(scale, 0.18, { Scale = scale.Scale * 0.97 })
-        animate(blur, style.animations and 0.18 or 0, { Size = 0 })
-        animate(panel, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, finish)
+        animate(panel, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quad)
+        tweenBlur(0, 0.24, finish)
     end
 
     local function actionButton(copy, glyph, x, y, w, h, callback, tint, iconColor, quiet)
@@ -1677,6 +1726,7 @@ function KeySystem:Open(options)
                 loading.Visible = true
                 loading.GroupTransparency = 1
                 resizePanel(loadingHeight)
+                tweenBlur(blurStrength, 0.18)
                 progressFill.Size = UDim2.fromScale(0, 1)
                 progressText.Text = "0%"
                 loadingMessage.Text = "Starting..."
@@ -1882,7 +1932,7 @@ function KeySystem:Open(options)
         animate(scale, 0.22, { Scale = target })
         animate(root, 0.22, { BackgroundTransparency = 0.42 })
         animate(panel, 0.22, { GroupTransparency = 0 })
-        animate(blur, style.animations and 0.22 or 0, { Size = bounded(options.BlurSize, 16, 0, 56) })
+        tweenBlur(blurStrength, 0.28)
     end
     local toggleKeys = options.ToggleKeys or { Enum.KeyCode.RightShift, Enum.KeyCode.RightControl }
     watch(UserInputService.InputBegan, function(inputObject, processed)

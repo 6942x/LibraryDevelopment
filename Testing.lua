@@ -575,6 +575,9 @@ type WindowOptions = {
     WindowPosition: UDim2?,
     DisplayOrder: number?,
     LauncherText: string?,
+    LauncherImage: string?,
+    LauncherShape: ("Circle" | "Rounded")?,
+    LauncherCornerRadius: number?,
     Animations: boolean?,
     AnimationSpeed: number?,
     Notifications: NotificationSettings?,
@@ -1540,11 +1543,23 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         BackgroundColor3 = palette.control, BorderSizePixel = 0,
         AutoButtonColor = false, Visible = false, ZIndex = 30,
     })
-    create("UICorner", self.launcher, {CornerRadius = UDim.new(0.5, 0)})
+    local launcherRadius = settings.LauncherShape == "Rounded"
+        and UDim.new(0, bounded(settings.LauncherCornerRadius, 12, 0, 24)) or UDim.new(0.5, 0)
+    create("UICorner", self.launcher, {CornerRadius = launcherRadius})
     styleButton(self.launcher)
-    local launcherIconName = resolveIcon(settings.Mark) or "layers"
-    local launcherParts = icon(self.launcher, launcherIconName, palette.accent, 18, UDim2.fromOffset(15, 15))
-    for _, part in ipairs(launcherParts or {}) do bindAccent(style, part, tintIconPart) end
+    local launcherImage = type(settings.LauncherImage) == "string" and settings.LauncherImage:find("%S") and settings.LauncherImage or nil
+    if launcherImage then
+        local image = create("ImageLabel", self.launcher, {
+            Name = "LauncherImage", Image = launcherImage, Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1, ImageColor3 = Color3.new(1, 1, 1),
+            ScaleType = Enum.ScaleType.Crop, BorderSizePixel = 0, Active = false, ZIndex = 31,
+        })
+        create("UICorner", image, {CornerRadius = launcherRadius})
+    else
+        local launcherIconName = resolveIcon(settings.Mark) or "layers"
+        local launcherParts = icon(self.launcher, launcherIconName, palette.accent, 18, UDim2.fromOffset(15, 15))
+        for _, part in ipairs(launcherParts or {}) do bindAccent(style, part, tintIconPart) end
+    end
     local launcher = self.launcher
     launcher.InputBegan:Connect(function(input)
         local kind = input.UserInputType

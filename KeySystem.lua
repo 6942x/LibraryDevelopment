@@ -1239,7 +1239,7 @@ function KeySystem:Open(options)
     local token = 0
     local connections = {}
     local blurTween
-    local blurStrength = bounded(options.BlurSize, 28, 0, 56)
+    local blurStrength = bounded(options.BlurSize, 56, 0, 56)
     local function tweenBlur(amount, duration, finished)
         local previous = blurTween
         blurTween = nil
@@ -1930,7 +1930,7 @@ function KeySystem:Open(options)
         local size = root.AbsoluteSize
         local target = math.min(1, math.max(0.1, (size.X - 28) / width), math.max(0.1, (size.Y - 32) / displayHeight))
         animate(scale, 0.22, { Scale = target })
-        animate(root, 0.22, { BackgroundTransparency = 0.42 })
+        animate(root, 0.22, { BackgroundTransparency = 0.84 })
         animate(panel, 0.22, { GroupTransparency = 0 })
         tweenBlur(blurStrength, 0.28)
     end

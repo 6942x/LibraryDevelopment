@@ -1215,9 +1215,18 @@ function KeySystem:Open(options)
     round(panel, 12)
     surface(panel)
     local rim = panel:FindFirstChildWhichIsA("UIStroke")
-    rim.Color = theme.line
-    rim.Thickness = 1
-    rim.Transparency = 0.28
+    rim.Color = accent
+    rim.Thickness = 1.2
+    rim.Transparency = 0.18
+    local rimGradient = rim:FindFirstChildWhichIsA("UIGradient")
+    rimGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.new(0.18, 0.18, 0.18)),
+        ColorSequenceKeypoint.new(0.35, Color3.new(0.4, 0.4, 0.4)),
+        ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)),
+        ColorSequenceKeypoint.new(0.65, Color3.new(0.4, 0.4, 0.4)),
+        ColorSequenceKeypoint.new(1, Color3.new(0.18, 0.18, 0.18)),
+    })
+    local loadingRimGradient
     local scale = create("UIScale", panel, { Scale = 1 })
     local closed, busy, opening = false, false, true
     local closing = false
@@ -1234,6 +1243,19 @@ function KeySystem:Open(options)
         local c = signal:Connect(fn)
         table.insert(connections, c)
         return c
+    end
+    local borderAngle = 0
+    if style.animations then
+        watch(MotionRunService.Heartbeat, function(dt)
+            if closed or not visible then
+                return
+            end
+            borderAngle = (borderAngle + math.min(dt, 0.1) * 72 * style.animationSpeed) % 360
+            rimGradient.Rotation = borderAngle
+            if loadingRimGradient then
+                loadingRimGradient.Rotation = borderAngle
+            end
+        end)
     end
     local function fit()
         if closed then
@@ -1478,7 +1500,7 @@ function KeySystem:Open(options)
     )
     label("Key", 12, UDim2.fromOffset(16, 130), UDim2.fromOffset(220, 16), theme.muted, true)
 
-    input = field(panel, options.Placeholder or "XXXX-XXXX-XXXX-XXXX", UDim2.fromOffset(382, 41))
+    input = field(panel, options.Placeholder or "Enter your key", UDim2.fromOffset(382, 41))
     input.Position = UDim2.fromOffset(16, 150)
     input.TextSize = 14
     input.ClearTextOnFocus = false
@@ -1531,26 +1553,6 @@ function KeySystem:Open(options)
     watch(input.FocusLost, function()
         focusGlow(false)
     end)
-    local maxLength = math.floor(bounded(options.MaxLength, 50, 1, 512))
-    local counter = label("0/" .. maxLength, 10, UDim2.fromOffset(320, 130), UDim2.fromOffset(78, 16), theme.muted)
-    counter.TextXAlignment = Enum.TextXAlignment.Right
-    local changing = false
-    watch(input:GetPropertyChangedSignal("Text"), function()
-        if changing then
-            return
-        end
-        local length = utf8.len(input.Text)
-        if length and length > maxLength then
-            changing = true
-            local cutoff = utf8.offset(input.Text, maxLength + 1)
-            if cutoff then
-                input.Text = input.Text:sub(1, cutoff - 1)
-            end
-            changing = false
-        end
-        counter.Text = tostring(utf8.len(input.Text) or #input.Text) .. "/" .. maxLength
-    end)
-
     local statusBg =
         frame(panel, theme.rail, { Position = UDim2.fromOffset(16, 288), Size = UDim2.fromOffset(382, 42) })
     round(statusBg, 7)
@@ -1590,6 +1592,16 @@ function KeySystem:Open(options)
         ZIndex = 10,
     })
     round(loading, 12)
+    local loadingRim = create("UIStroke", loading, {
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Color = accent,
+        Thickness = rim.Thickness,
+        Transparency = rim.Transparency,
+    })
+    loadingRimGradient = create("UIGradient", loadingRim, {
+        Color = rimGradient.Color,
+        Rotation = rimGradient.Rotation,
+    })
     local loadingMark = frame(loading, theme.accentSurface, {
         Position = UDim2.fromOffset(16, 22),
         Size = UDim2.fromOffset(36, 36),
@@ -1645,10 +1657,6 @@ function KeySystem:Open(options)
         local entered = input.Text:match("^%s*(.-)%s*$") or ""
         if #entered == 0 then
             status("Enter a key first.", Color3.fromRGB(245, 187, 98))
-            return
-        end
-        if #entered > 2048 then
-            status("Key is too long.", Color3.fromRGB(255, 127, 135))
             return
         end
         busy = true
@@ -1776,11 +1784,8 @@ function KeySystem:Open(options)
             end, theme.rail:Lerp(tint, 0.16), tint)
         end
     else
-        actionButton("Get key", "accessLink", 16, 253, 187, 29, function()
+        actionButton("Get key", "accessLink", 16, 253, 382, 29, function()
             externalAction(options.OnGetKey, "No key provider configured.")
-        end, nil, accent)
-        actionButton("Discord", "accessDiscord", 211, 253, 187, 29, function()
-            externalAction(options.OnDiscord, "No Discord invite configured.")
         end, nil, accent)
     end
 

@@ -2211,7 +2211,13 @@ function Window:SetAutoExecuteOnTeleport(enabled: boolean)
     self.autoExecuteOnTeleport = enabled == true and supported and true or false
     if self.teleportToggle then self.teleportToggle.Set(self.autoExecuteOnTeleport, true) end
     if enabled and not supported and not self.applyingSettings then
-        self:Notify({Kind = "Warning", Title = "Auto Execute", Text = "Provide TeleportScript and an environment with queue_on_teleport support."})
+        local message = not session or type(session.script) ~= "string" or not session.script:find("%S")
+        if message then
+            message = "Set TeleportScript in CreateWindow to the code that recreates your interface."
+        else
+            message = "This environment does not provide queue_on_teleport."
+        end
+        self:Notify({Kind = "Warning", Title = "Auto Execute", Text = message})
     end
     self:QueueSave()
 end
@@ -2244,8 +2250,21 @@ function Window:StartSession(options)
     local player = Players.LocalPlayer
     if not player then return end
     local environment = getfenv()
-    local queue = environment.queue_on_teleport or environment.queueonteleport
-    if type(queue) ~= "function" and type(environment.syn) == "table" then queue = environment.syn.queue_on_teleport end
+    local environments = {environment, _G}
+    if type(environment.getgenv) == "function" then
+        local ok, globals = pcall(environment.getgenv)
+        if ok and type(globals) == "table" then table.insert(environments, globals) end
+    end
+    local queue
+    for _, globals in ipairs(environments) do
+        for _, name in ipairs({"queue_on_teleport", "queueonteleport"}) do
+            if type(globals[name]) == "function" then queue = globals[name]; break end
+        end
+        if not queue and type(globals.syn) == "table" and type(globals.syn.queue_on_teleport) == "function" then
+            queue = globals.syn.queue_on_teleport
+        end
+        if queue then break end
+    end
     local service = game:GetService("TeleportService")
     local session = {queue = type(queue) == "function" and queue or nil, script = options.TeleportScript}
     self.session = session

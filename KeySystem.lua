@@ -578,6 +578,22 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
     element.AutoButtonColor = false
     local state = { quiet = quiet == true, variant = variant or "Default" }
     local hover, focused, pressed = false, false, false
+    local function centerPivot()
+        local anchor = element.AnchorPoint
+        if anchor.X == 0.5 and anchor.Y == 0.5 then
+            return
+        end
+        local position = element.Position
+        local size = element.Size
+        local x, y = 0.5 - anchor.X, 0.5 - anchor.Y
+        element.AnchorPoint = Vector2.new(0.5, 0.5)
+        element.Position = UDim2.new(
+            position.X.Scale + size.X.Scale * x,
+            position.X.Offset + size.X.Offset * x,
+            position.Y.Scale + size.Y.Scale * y,
+            position.Y.Offset + size.Y.Offset * y
+        )
+    end
     local scale = create("UIScale", element, { Scale = 1 })
     local stroke = create(
         "UIStroke",
@@ -604,13 +620,13 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
             Transparency = active and 0.12 or state.quiet and 1 or 0.28,
         }
         sheen.Enabled = not (state.quiet and not active)
-        local offset = { Offset = Vector2.new(0, pressed and -0.12 or active and 0.10 or 0) }
+        local offset = { Offset = Vector2.new(0, 0) }
         element.TextColor3 = style.textColors.Button
-        local size = { Scale = pressed and 0.975 or 1 }
+        local size = { Scale = pressed and 0.975 or (hover or focused) and 1.012 or 1 }
         if animated then
             animate(element, 0.14, goal)
             animate(stroke, 0.14, border)
-            animate(scale, 0.16, size, Enum.EasingStyle.Quad)
+            animate(scale, pressed and 0.10 or 0.18, size, Enum.EasingStyle.Cubic)
             animate(sheen, 0.20, offset)
         else
             for key, value in pairs(goal) do
@@ -634,6 +650,7 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
         refresh(true)
     end)
     element.MouseEnter:Connect(function()
+        centerPivot()
         hover = true
         refresh(true)
     end)
@@ -642,6 +659,7 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
         refresh(true)
     end)
     element.SelectionGained:Connect(function()
+        centerPivot()
         focused = true
         refresh(true)
     end)
@@ -655,6 +673,7 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
             or input.UserInputType == Enum.UserInputType.Touch
             or input.KeyCode == Enum.KeyCode.ButtonA
         then
+            centerPivot()
             pressed = true
             refresh(true)
         end
